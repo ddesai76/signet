@@ -62,7 +62,8 @@ jobs:
           "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           "C:\Program Files\Graphviz\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           $py = (Get-Command python).Source
-          Copy-Item $py (Join-Path (Split-Path $py) python3.exe)
+          $p3 = Join-Path (Split-Path $py) python3.exe
+          if (-not (Test-Path $p3)) { Copy-Item $py $p3 }     # newer runners already have it
       - name: Toolchain versions
         shell: bash
         run: |
