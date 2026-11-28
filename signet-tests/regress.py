@@ -3,7 +3,7 @@
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-11-28
-# VERSION:        0.1.6
+# VERSION:        0.1.7
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -245,17 +245,17 @@ rc, o, e = sh(d, 'python3 signet.py w.sg --graph' + (' | dot -Tsvg -o q.svg' if 
 check('0.1.7.5 --graph escapes a quote in a constant', rc == 0, o + e)
 
 # ======== 26.b.0.1.7.7 additions: not in the book ========
-# The REPL: signet with no file reads entries from stdin; a bare expression is echoed
+# The REPL: signet with no file reads entries from stdin; a bare expression prints its value (0.1.7.9)
 mul = q(b[85]['text']) + '\n'
 d = folder(extra=[('multiply.py', mul)])
 sess = ('let v = [1, 2, 3]\nsum(v) * 2\nfunction f(x)\n  return x + 1\nend function\nf(4)\n'
-        'connect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\nmultiply.watts!\n')
+        'connect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\nmultiply.watts!\necho(f(4))\n')
 rc, o, e = sh(d, 'python3 signet.py', stdin=sess)
-check('0.1.7.7 REPL echoes bare expressions, keeps names, functions and connections',
-      rc == 0 and lines(o) == ['line 2: sum(v) * 2 = 12', 'line 6: f(4) = 5', 'line 10: multiply.watts! = 6.0'] and not e, o + e)
+check('0.1.7.9 REPL prints bare expressions\' values, echo() as in files; keeps names, functions and connections',
+      rc == 0 and lines(o) == ['12', '5', '6.0', 'line 11: f(4) = 5'] and not e, o + e)
 rc, o, e = sh(d, 'python3 signet.py', stdin='let a = 1\nnosuch + 1\nlet b = 1 / 0\na + 1\n:vars\n:clear\na\n')
 check('0.1.7.7 REPL goes on past errors, :vars, :clear, exit 1',
-      rc == 1 and 'line 2: unknown name nosuch' in e and 'line 3: division by zero' in e and 'line 4: a + 1 = 2' in o
+      rc == 1 and 'line 2: unknown name nosuch' in e and 'line 3: division by zero' in e and '2' in lines(o)
       and 'a: int = 1' in o and 'b:' not in o and 'line 1: unknown name a' in e, o + e)
 rc, o, e = sh(d, 'python3 signet.py', stdin='for k = 0:1\n  echo(k)\nnext\n\nif 1 == 1 then\n')
 check('0.1.7.7 REPL: a blank line or the end shows what an open block lacks',
@@ -266,6 +266,36 @@ for book, blocks in ((5, (3, 4, 5)), (20, (17, 18, 19, 20))):   # the book's cod
     rc1, o1, e1 = sh(d, f'python3 signet.py {lab} --param volts=12 --param amps=0.3')
     rc2, o2, e2 = sh(d, 'python3 signet.py --param volts=12 --param amps=0.3', stdin=open(d + '/' + lab).read())
     check(f'0.1.7.7 REPL runs {lab} as the file does', rc1 == rc2 == 0 and lines(o1) == lines(o2), o1 + e1 + o2 + e2)
+
+# ======== 26.b.0.1.7.9 additions: not in the book ========
+# The banner: logotype from 80 columns, one line in a narrower terminal, none with -q (a terminal is needed: not on Windows)
+if os.name != 'nt':
+    import pty, select, struct, fcntl, termios, time
+    def tty_repl(cols, *args):
+        cmd = (BIN.split() if BIN else [sys.executable, SIG]) + list(args)
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.environ.update({'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}); os.environ.pop('NO_COLOR', None)
+            os.execvp(cmd[0], cmd)
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, cols, 0, 0))
+        out, sent, end = b'', False, time.time() + 20
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if r:
+                try: out += os.read(fd, 4096)
+                except OSError: break
+            if not sent and b'signet>' in out:
+                os.write(fd, b'1 + 1\r\x04'); sent = True
+        os.waitpid(pid, 0)
+        return out.decode(errors='replace')
+    o = tty_repl(80)
+    check('0.1.7.9 banner: amber logotype, documentation link, version and date; amber prompt', '\x1b[38;2;255;176;0m   _____' in o
+          and '     ddesai76.github.io/signet/documentation/' in o and f'Version {ver} (' in o
+          and '\x1b[1m\x1b[38;2;255;176;0msignet>' in o and '\r\n2\r\n' in o, o)
+    o = tty_repl(70)
+    check('0.1.7.9 banner: one line in a narrow terminal', f'Signet {ver} (' in o and '_____' not in o, o)
+    o = tty_repl(120, '-q')
+    check('0.1.7.9 -q: no banner', 'Documentation' not in o and f'Signet {ver}' not in o and 'signet>' in o, o)
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "signet-lang"
-version = "26.0b77"
+version = "26.0b79"
 description = "Signet: a coordination language that wires modules in any language together with Signals"
 readme = "README.md"
 license = "MIT"

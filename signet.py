@@ -3,7 +3,7 @@
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-11-28
-# VERSION:        26.b.0.1.7.7
+# VERSION:        26.b.0.1.7.9
 #
 
 """
@@ -42,7 +42,8 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.7.7"
+VERSION = "26.b.0.1.7.9"
+UPDATED = "2026-11-28"
 API = 2                       # the interface Starfire uses; raised when it changes
 
 _PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -3571,7 +3572,7 @@ class _Exec:
                 for ln in lineage(os.path.basename(path), os.path.dirname(path) or folder, getattr(ctx["host"], "module_dirs", ())):
                     say("  " + ln, line)
             elif kind == "echo":
-                text = f"line {line}: {nd[3]} = " + ", ".join(_show_value(_eval(a, line, ctx)) for a in nd[2])
+                text = ("" if nd[3] is None else f"line {line}: {nd[3]} = ") + ", ".join(_show_value(_eval(a, line, ctx)) for a in nd[2])
                 if seq is not None:
                     seq.say(text, line)
                 else:
@@ -10606,7 +10607,7 @@ class _ReplSequence(Sequence):
 
 
 def _repl_help() -> str:
-    return ("Type Signet code; a bare expression is echoed, as echo() would.\n"
+    return ("Type Signet code; a bare expression prints its value.\n"
             "A block (if, when, for, function) runs once it is closed; a blank line shows what is wrong with it.\n"
             "  :vars    variables and functions\n"
             "  :clear   forget every variable, function and connection\n"
@@ -10614,20 +10615,39 @@ def _repl_help() -> str:
             "  :quit    leave (or Ctrl-D)")
 
 
-def repl(params, stdin=None) -> int:
+_LOGO = (r"   _____ _                  __ ", r"  / ___/(_)___ _____  ___  / /_", r"  \__ \/ / __ `/ __ \/ _ \/ __/",
+         r" ___/ / / /_/ / / / /  __/ /_  ", r"/____/_/\__, /_/ /_/\___/\__/  ", r"       /____/                  ")
+_DOCS = "ddesai76.github.io/signet/documentation/"
+
+
+def _banner(amber: str) -> str:
+    """The REPL's banner: the logotype where the terminal is wide enough, else one line."""
+    host = f"{platform.system()} {platform.machine()}, Python {platform.python_version()}"
+    info = (_DOCS, "Type :help for help, Ctrl-D to leave.", "", f"Version {VERSION} ({UPDATED})", host, "")
+    off = "\033[0m" if amber else ""
+    if shutil.get_terminal_size().columns > len(_LOGO[0]) + 5 + max(map(len, info)):
+        return "\n".join(f"{amber}{a}{off}     {b}".rstrip() for a, b in zip(_LOGO, info)) + "\n"
+    return f"Signet {VERSION} ({UPDATED}) on {host}\nType :help for help, Ctrl-D to leave."
+
+
+def repl(params, stdin=None, quiet=False) -> int:
     """Signet a line at a time. With stdin not a terminal there is no banner or prompt, and the exit
     status is 1 if any entry failed."""
     stdin = stdin or sys.stdin
     tty = stdin.isatty() and sys.stdout.isatty()
+    color = tty and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ and (os.name != "nt" or "WT_SESSION" in os.environ)
+    amber = ""                                    # #FFB000, or the nearest the terminal has
+    if color:
+        amber = ("\033[38;2;255;176;0m" if os.environ.get("COLORTERM") in ("truecolor", "24bit")
+                 else "\033[38;5;214m" if "256" in os.environ.get("TERM", "") else "\033[33m")
     if tty:
         try:
             import readline  # noqa: F401  (line editing and history for input())
         except ImportError:
             pass
-        print(f"Signet {VERSION} (API {API}) on {platform.system()} {platform.machine()}, "
-              f"Python {platform.python_version()}\nType :help for help, Ctrl-D to leave.")
-    bold = tty and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ and (os.name != "nt" or "WT_SESSION" in os.environ)
-    prompt = "\001\033[1m\002signet>\001\033[0m\002 " if bold else "signet> "
+        if not quiet:
+            print(_banner(amber))
+    prompt = f"\001\033[1m{amber}\002signet>\001\033[0m\002 " if color else "signet> "
     more = "   ...> "
     failed = False
 
@@ -10693,8 +10713,9 @@ def repl(params, stdin=None) -> int:
                 continue                                  # a block still open: read on
             prog = None
             if len(buf) == 1:
-                try:                                      # a bare expression is echoed
+                try:                                      # a bare expression prints its value
                     prog = parse_signals("\n" * done + f"echo({text.strip()})", known=trial)
+                    prog[-1] = prog[-1][:3] + (None,)
                 except ValueError as e2:
                     if errs == [f"line {done + 1}: can't read this line"]:
                         e = e2                            # say why the expression is wrong
@@ -10743,6 +10764,7 @@ def main(argv=None) -> int:
     ap.add_argument("--export-helpers", metavar="DIR", help="write the module helpers (Python, Julia, shell, C, C++, Rust, Ada, Fortran, ALGOL 68, Haskell) into DIR and stop")
     ap.add_argument("--connections", action="store_true", help="print the file's connect()s as JSON, without running it, and stop")
     ap.add_argument("--graph", action="store_true", help="print the system as a Graphviz graph, without running it, and stop")
+    ap.add_argument("-q", "--quiet", action="store_true", help="start the REPL without its banner")
     ap.add_argument("--version", action="version", version=f"signet {VERSION} (API {API})")
     a = ap.parse_args(argv)
     if os.name == "nt":                # a pipe would otherwise be the ANSI code page
@@ -10771,7 +10793,7 @@ def main(argv=None) -> int:
     if not a.file:
         if a.check or a.connections or a.graph:
             ap.error("give a .signet or .sg file")
-        return repl(params)
+        return repl(params, quiet=a.quiet)
     try:
         with open(a.file, encoding="utf-8") as f:
             code = f.read()
