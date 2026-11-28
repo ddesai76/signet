@@ -1,1 +1,524 @@
 <!-- THE SIGNET PROGRAMMING LANGUAGE -->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signet documentation</title>
+<meta name="description" content="Signet, a lightweight coordination language for building systems of programs written in any language.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Intel+One+Mono:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="signet.css">
+</head>
+<body>
+<div class="wrap">
+<nav>
+<a class="mark" href="#">Signet</a><span class="ver">26.b.0.1.7.9</span>
+<ul>
+<li class="l2"><a href="#contents">Contents</a></li>
+<li class="l2"><a href="#install">Install</a></li>
+<li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
+<li class="l2"><a href="#signals">Signals</a></li>
+<li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#quick-reference-whats-new-in-26b017">Quick reference: what's new in 26.b.0.1.7</a></li>
+<li class="l2"><a href="#modules">Modules</a></li>
+<li class="l3"><a href="#helpers">Helpers</a></li>
+<li class="l2"><a href="#command-line">Command line</a></li>
+<li class="l3"><a href="#lineage">Lineage</a></li>
+<li class="l3"><a href="#the-repl">The REPL</a></li>
+<li class="l2"><a href="#visualizing-a-system">Visualizing a system</a></li>
+<li class="l2"><a href="#starfire">Starfire</a></li>
+<li class="l2"><a href="#license">License</a></li>
+</ul>
+</nav>
+<main>
+<header>
+<h1>Signet</h1>
+<p>Documentation · 26.b.0.1.7.9</p>
+</header>
+
+<p><strong>Signet 26</strong> (26.b.0.1.7.9) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p>Signet was initially developed for <a href="https://github.com/ddesai76/starfire">Starfire</a>, a test design suite where each test point can run a module. It also runs on its own, as wiring code in any folder of modules.</p>
+<p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The Signet Programming Language</em></a> (Daniel Desai, 2026). </p>
+<h2 id="contents">Contents</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>signet.py</code></td>
+<td>The reference implementation: the evaluator, CLI and embedded module helpers</td>
+</tr>
+<tr>
+<td><code>build.sh</code></td>
+<td>Builds the standalone <code>signet</code> binary from <code>signet.py</code> on Linux (<code>--onefile</code> for a single file)</td>
+</tr>
+<tr>
+<td><code>build.ps1</code></td>
+<td>The same on Windows: <code>signet.exe</code> (<code>-OneFile</code> for a single file)</td>
+</tr>
+<tr>
+<td><code>pyproject.toml</code></td>
+<td>The PyPI package, <code>signet-lang</code></td>
+</tr>
+<tr>
+<td><code>.github/workflows/regress.yml</code></td>
+<td>Runs <code>signet-tests/regress.py</code> on Linux and Windows, from source, the pipx install and both binaries</td>
+</tr>
+<tr>
+<td><code>.github/workflows/release.yml</code></td>
+<td>Publishes a tagged release to PyPI once the regression passes</td>
+</tr>
+<tr>
+<td><code>visualizer.py</code></td>
+<td>Draws a system as SVG, in the style of Starfire's System view</td>
+</tr>
+<tr>
+<td><code>signet-tests/</code></td>
+<td>The regression suite: every example in the book, and every case added since</td>
+</tr>
+</tbody>
+</table>
+<h2 id="install">Install</h2>
+<p>From PyPI, as <code>signet-lang</code> (the command is <code>signet</code>). </p>
+<pre><code class="language-sh">pipx install signet-lang
+signet hello.sg
+pipx upgrade signet-lang       # a newer release
+</code></pre>
+<p>On Linux, <code>#!/usr/bin/env signet</code> as a program's first line lets <code>chmod +x hello.sg &amp;&amp; ./hello.sg</code> run it.</p>
+<p><code>signet.py</code> needs only Python 3.8 or later and its standard library, so it also runs without installing: put <code>signet.py</code>, or the standalone <code>signet</code> binary, in the working folder. To build the binary, run <code>./build.sh</code> on Linux, or <code>powershell -ExecutionPolicy Bypass -File build.ps1</code> on Windows (needs <code>python -m pip install nuitka</code>).</p>
+<p>Windows support is experimental: <code>signet.py</code> runs, but parts of the regression suite still fail there. Fixes are planned for 26.b.0.1.8.</p>
+<h2 id="hello-signal">Hello, Signal</h2>
+<pre data-file="hello.sg"><code class="language-signet">echo('Hello, world!')
+</code></pre>
+<pre><code class="language-console">$ signet hello.sg
+→ line 1: 'Hello, world!' = &quot;Hello, world!&quot;
+</code></pre>
+<p>Without installing, run <code>python3 signet.py hello.sg</code> from source, or <code>./signet hello.sg</code> with the standalone binary. The rest of this README uses <code>signet</code>.</p>
+<p>That's just saying hello, but to say it with a Signal, edit <code>hello.sg</code> so it's a module with an output port, write a second module <code>world.cpp</code> to receive the message, and wire the two together with <code>messenger.sg</code>:</p>
+<pre data-file="hello.sg"><code class="language-signet"># signet: out text::message
+let hello = 'Hello, world!'
+output(text::message, hello)
+</code></pre>
+<pre data-file="world.cpp"><code class="language-cpp">// signet: in text::input
+#include &lt;signet.hpp&gt;
+#include &lt;iostream&gt;
+int main() {
+    auto m = signet::in&lt;std::string&gt;(&quot;input&quot;);
+    std::cout &lt;&lt; m &lt;&lt; '\n';
+    return 0;
+}
+</code></pre>
+<pre data-file="messenger.sg"><code class="language-signet">run(hello)
+connect(hello.message!, world.input)
+run(world)
+</code></pre>
+<pre><code class="language-console">$ signet messenger.sg
+→ Hello, world!
+</code></pre>
+<p><code>connect</code> transmits a Signal from one module's output port to another module's input port. Within a single pass the graph is acyclic, because a module can only read a Signal that already exists. Feedback loops are written as passes, each reading what the one before it wrote.</p>
+<h2 id="signals">Signals</h2>
+<p>A Signal is a <code>.sig</code> file: one named result of one module run, written as JSON. In code, <code>!</code> is shorthand for <code>.sig</code>, so <code>hello.message!</code> is the file <code>hello.message.sig</code>; <code>!</code> is the preferred form. After <code>messenger.sg</code> runs in a folder called <code>messenger</code>, <code>hello.message!</code> holds:</p>
+<pre><code class="language-json">{&quot;value&quot;: &quot;Hello, world!&quot;, &quot;type&quot;: &quot;text&quot;, &quot;origin&quot;: &quot;messenger:hello.message&quot;,
+ &quot;generated&quot;: &quot;2026-11-19T17:08:22Z&quot;, &quot;signet&quot;: &quot;26.b.0.1.7.5&quot;, &quot;inputs&quot;: {},
+ &quot;module&quot;: {&quot;file&quot;: &quot;hello.sg&quot;, &quot;sha256&quot;: &quot;1f3412ff…&quot;}, &quot;hash&quot;: &quot;a7dd3f81…&quot;}
+</code></pre>
+<p><code>origin</code> is the folder, module and port; <code>signet</code> is the version that stamped it; <code>inputs</code> holds each input's hash and source (<code>hello.sg</code> has none); <code>module</code> is the module file and its SHA-256; <code>hash</code> is the value's.</p>
+<p>When a module's run ends cleanly, Signet <strong><em>stamps</em></strong> each Signal it wrote. A stamp records the hash of every input value and where it came from: a Signal by its stamp, a file by its SHA-256, a parameter by its value. It also records the module file. If anyone edits the Signal afterwards, it no longer matches its stamp.</p>
+<h2 id="the-language-at-a-glance">The language at a glance</h2>
+<p>Signet borrows from Python, Julia, MATLAB, BASIC, Fortran 90, Rust, Haskell, C++ and the Unix shell. Typing is strong and dynamic, with optional <code>type::</code> annotations. Indexing is zero-based by default; <code>index(1)</code> changes that. Slices include both ends, and <code>last</code> names the last element.</p>
+<p>Signet is deliberately not Turing-complete. Each loop is capped at 100,000 iterations, there is no unbounded <code>while</code>, and functions are non-recursive, so every script terminates. Anything that needs more complexity can be implemented in a module written in a different language.</p>
+<pre><code class="language-signet"># Comments start with #
+let mass = $mass                      # A parameter, from --param mass=…
+where gravity = 9.81                  # A constant
+let weight = mass * gravity           # A variable
+echo(weight)
+
+for k = 0:2                           # Loops are bounded
+  if k == 1 then
+    echo(k)
+  end if
+next k
+
+f(x) = x**2 + 1                       # Short form of function … end function
+let v = map(f, [1, 2, 3])
+
+connect(v, plot.y)                    # Give a module's input a value
+run(plot)
+lineage(plot.figure!)                 # Print the chain that made a Signal
+</code></pre>
+<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
+<p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
+<p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>.</p>
+<p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="quick-reference-whats-new-in-26b017">Quick reference: what's new in 26.b.0.1.7</h3>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>if c then … elseif d then … else … end if</code></td>
+<td>Further conditions, tested in turn; one <code>end if</code> closes the chain. <code>then</code> is optional.</td>
+</tr>
+<tr>
+<td><code>base(value, from, to)</code></td>
+<td>An integer's digits read in base <code>from</code> and written in base <code>to</code> (2 to 36): <code>base(255, 10, 16)</code> is <code>"FF"</code>, <code>base('FF', 16, 10)</code> is <code>255</code>. Base 10 gives an <code>int</code>, any other base <code>text</code>. A hex or bits value gives its own digits.</td>
+</tr>
+<tr>
+<td><code>(w, x, y, z)</code></td>
+<td>A quaternion, w + xi + yj + zk: <code>let quaternion::q = (1, 0, 0, 0)</code></td>
+</tr>
+<tr>
+<td><code>quaternion</code></td>
+<td>A quaternion; also <code>vector::quaternion</code> and <code>series::&lt;domain&gt;::quaternion</code></td>
+</tr>
+<tr>
+<td><code>hypercomplex</code></td>
+<td>A real, complex or quaternion number</td>
+</tr>
+<tr>
+<td><code>+ - * /</code> on quaternions</td>
+<td>Hamilton product (<code>i * j</code> is <code>k</code>); a real or complex number promotes. <code>p / q</code> is <code>p</code> times the inverse of <code>q</code>. Only <code>==</code> and <code>/=</code> compare.</td>
+</tr>
+<tr>
+<td><code>abs(q)</code>, <code>|q|</code>, <code>conj(q)</code>, <code>q‾</code>, <code>arg(q)</code></td>
+<td>Norm, conjugate, and the angle from the real axis (0 to π)</td>
+</tr>
+<tr>
+<td><code>q ** n</code>, <code>power(q, n)</code>, <code>root(q, n)</code></td>
+<td>A real power or root (principal value)</td>
+</tr>
+<tr>
+<td><code>Re(q)</code>, <code>Im(q)</code></td>
+<td>The real part <code>w</code>, and the vector part <code>[x, y, z]</code></td>
+</tr>
+<tr>
+<td><code>versor(q)</code></td>
+<td><code>q</code> over its norm</td>
+</tr>
+<tr>
+<td><code>ang2quat(Z, Y, X)</code></td>
+<td>The unit quaternion of a rotation by Z, then Y, then X (yaw, pitch, roll), in radians</td>
+</tr>
+<tr>
+<td><code>quat2ang(q)</code></td>
+<td><code>[Z, Y, X]</code> back, in radians; at a pitch of ±π/2 the roll is 0 and Z takes the rest</td>
+</tr>
+<tr>
+<td><code>sum</code>, <code>product</code>, <code>mean</code>, <code>norm</code>, <code>length</code></td>
+<td>Also work on a <code>vector::quaternion</code> (<code>product</code> multiplies in order)</td>
+</tr>
+</tbody>
+</table>
+<p><code>num</code> is still a real or complex number, so existing <code>num</code> ports are unchanged. <code>quaternion::</code> doesn't turn a real into a quaternion (as <code>complex::</code> doesn't). </p>
+<p>Added: the built-in functions <code>versor</code>, <code>quat2ang</code>, <code>ang2quat</code> and <code>base</code>, the keyword <code>elseif</code>, and the type <code>hypercomplex</code> (a supertype of real, complex and quaternion).</p>
+<h2 id="modules">Modules</h2>
+<p>A module is any program that reads its inputs and writes its outputs as Signals. A module declares its ports in a comment, using its own language's comment marker (<code>#</code>, <code>//</code>, <code>--</code> or <code>!</code>). For example,</p>
+<pre><code class="language-python"># signet: in float::volts, in float::amps, out float::watts
+from signet import signals
+signals.watts = signals.volts * signals.amps   # Writes multiply.watts.sig
+</code></pre>
+<p><code>run(multiply)</code> finds <code>multiply.&lt;ext&gt;</code> in the working folder. There can be only one module per name: if <code>multiply.py</code> and <code>multiply.sg</code> are both present, Signet reports <code>multiply matches multiply.py, multiply.sg</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Language</th>
+<th>Extension</th>
+<th>How it runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Signet</td>
+<td><code>.sg</code></td>
+<td>Natively</td>
+</tr>
+<tr>
+<td>Python</td>
+<td><code>.py</code></td>
+<td>Interpreted (<code>from signet import signals</code>)</td>
+</tr>
+<tr>
+<td>Julia</td>
+<td><code>.jl</code></td>
+<td>Interpreted (<code>using Signet: signals</code>; needs JSON3)</td>
+</tr>
+<tr>
+<td>ALGOL 68</td>
+<td><code>.a68</code></td>
+<td>Interpreted</td>
+</tr>
+<tr>
+<td>C, C++</td>
+<td><code>.c</code>, <code>.cpp</code></td>
+<td>Compiled by Signet (C11, C++17)</td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>.rs</code></td>
+<td>Compiled by Signet with <code>rustc</code> (no Cargo)</td>
+</tr>
+<tr>
+<td>Ada</td>
+<td><code>.adb</code></td>
+<td>Compiled by Signet with <code>gnatmake</code></td>
+</tr>
+<tr>
+<td>Fortran</td>
+<td><code>.f90</code></td>
+<td>Compiled by Signet with <code>gfortran</code></td>
+</tr>
+<tr>
+<td>Haskell</td>
+<td><code>.hs</code></td>
+<td>Compiled by Signet with <code>ghc</code> (<code>import Signet</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Signet compiles a module the first time it runs, and again only when its source or Signet changes. On Debian or Ubuntu, install the compilers with:</p>
+<pre><code class="language-sh">sudo apt install gcc g++ gnat gfortran rustc ghc
+</code></pre>
+<p>A Haskell module, <code>multiply.hs</code>:</p>
+<pre><code class="language-haskell">-- signet: in float::volts, in float::amps, out float::watts
+import Signet
+
+main :: IO ()
+main = do
+  v &lt;- getFloat &quot;volts&quot;
+  i &lt;- getFloat &quot;amps&quot;
+  put &quot;watts&quot; (v * i) &quot;&quot;
+</code></pre>
+<p>Quaternion ports work in every helper: <code>Quaternion</code> in Python, Quaternions.jl's <code>Quaternion</code> in Julia (loaded only when a quaternion is used, so other Julia modules still need only JSON3), <code>signet::Quaternion</code> in C++, <code>signet_quaternion</code> in C, <code>signet::Quaternion</code> in Rust, <code>Signet.Quaternion</code> in Ada, <code>type(signet_quaternion)</code> in Fortran, <code>SIGNETQUAT</code> in ALGOL 68 and <code>Quaternion</code> in Haskell. A quaternion input reads a real or complex number as a quaternion too, which is how a <code>hypercomplex</code> port is read in a compiled language.</p>
+<h3 id="helpers">Helpers</h3>
+<p>Language helper files are embedded in Signet. To write them out, run:</p>
+<pre><code class="language-sh">signet --export-helpers include
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Language</th>
+<th>File</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ada</td>
+<td><code>signet.ads</code>, <code>signet.adb</code></td>
+<td><code>with Signet;</code></td>
+</tr>
+<tr>
+<td>C</td>
+<td><code>signet.h</code></td>
+<td><code>#include &lt;signet.h&gt;</code></td>
+</tr>
+<tr>
+<td>C++</td>
+<td><code>signet.hpp</code></td>
+<td><code>#include &lt;signet.hpp&gt;</code></td>
+</tr>
+<tr>
+<td>Fortran</td>
+<td><code>signet.f90</code></td>
+<td><code>use signet</code></td>
+</tr>
+<tr>
+<td>Haskell</td>
+<td><code>Signet.hs</code></td>
+<td><code>import Signet</code></td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>signet.rs</code></td>
+<td><code>use signet::get_f64;</code></td>
+</tr>
+</tbody>
+</table>
+<p>The helpers only change when Signet does, so export them again after updating. To compile a module yourself and check it for errors before wiring it in:</p>
+<pre><code class="language-sh">gcc -O2 -std=c11 -I include module.c -o module -lm
+g++ -O2 -std=c++17 -I include module.cpp -o module
+
+# Rust: build the library once, then each module
+rustc --edition 2021 -O --crate-type rlib --crate-name signet include/signet.rs -o include/libsignet.rlib
+rustc --edition 2021 -O --extern signet=include/libsignet.rlib module.rs -o module
+
+# Fortran: compile the helper once, then link each module
+gfortran -O2 -c -J include include/signet.f90 -o include/signet.o
+gfortran -O2 -I include module.f90 include/signet.o -o module
+
+# Ada
+mkdir -p obj &amp;&amp; gnatmake -q -O2 -gnat2012 -Iinclude -D obj module.adb -o module
+
+# Haskell
+ghc -O1 -iinclude -outputdir obj module.hs -o module
+</code></pre>
+<p>Streams default to a window of 1024 samples. For example, in Python:</p>
+<pre><code class="language-python">v = signals.stream(&quot;volts&quot;, domain=&quot;time&quot;, window=1024)
+v.write(t, x)
+</code></pre>
+<h2 id="command-line">Command line</h2>
+<pre><code class="language-plaintext">signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
+       [--export-helpers DIR] [--connections] [--graph] [-q] [--version]
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--param NAME=VALUE</code></td>
+<td>Sets <code>$NAME</code> (repeatable)</td>
+</tr>
+<tr>
+<td><code>--check</code></td>
+<td>Reads the file and reports every suspect line, without running it</td>
+</tr>
+<tr>
+<td><code>--lineage SIG</code></td>
+<td>Prints the chain that made a Signal in this folder (<code>name.sig</code> or <code>name!</code>)</td>
+</tr>
+<tr>
+<td><code>--export-helpers DIR</code></td>
+<td>Writes the module helpers into <code>DIR</code></td>
+</tr>
+<tr>
+<td><code>--connections</code></td>
+<td>Prints the file's <code>connect()</code>s as JSON, without running it</td>
+</tr>
+<tr>
+<td><code>--graph</code></td>
+<td>Prints the system as a Graphviz graph, without running it</td>
+</tr>
+<tr>
+<td><code>-q</code>, <code>--quiet</code></td>
+<td>Starts the REPL without its banner</td>
+</tr>
+<tr>
+<td><code>--version</code></td>
+<td>Prints the version</td>
+</tr>
+</tbody>
+</table>
+<p>With no file, <code>signet</code> starts the REPL.</p>
+<p><strong>Exit codes:</strong> <code>0</code> means the file ran to the end, <code>1</code> means an error (the message names the line), and <code>2</code> means the code reached <code>break</code>.</p>
+<p>Both <code>.sg</code> and the older <code>.signet</code> extension are accepted.</p>
+<h3 id="lineage">Lineage</h3>
+<pre><code class="language-console">$ signet --lineage performance_test.report!
+performance_test.report! = true  bool  made by chamber:performance_test.report at …, stamp ok
+  module performance_test.rs (unchanged)
+  temperature &lt;-
+    tvac.temperature! = {…}  stream::time::float  made by chamber:tvac.temperature at …, stamp ok
+      module tvac.rs (unchanged)
+      setpoint &lt;- written in the code
+</code></pre>
+<p>Problems are reported in the chain as <code>edited after it was stamped</code>, <code>replaced by a later run</code>, <code>missing</code>, <code>module … (changed since)</code> or <code>file … (changed since)</code>.</p>
+<h3 id="the-repl">The REPL</h3>
+<p><code>signet</code> with no file reads Signet a line at a time, in the current folder, so it can <code>connect()</code> and <code>run()</code> the modules there. A bare expression prints its value; <code>echo()</code> prints as it does in a file:</p>
+<pre><code class="language-console">$ signet
+   _____ _                  __      ddesai76.github.io/signet/documentation/
+  / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
+  \__ \/ / __ `/ __ \/ _ \/ __/
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.7.9 (2026-11-28)
+/____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
+       /____/
+
+signet&gt; let v = [1, 2, 3]
+signet&gt; sum(v) * 2
+12
+signet&gt; echo(v)
+line 3: v = [1, 2, 3]
+</code></pre>
+<p>In a terminal narrower than 77 columns, it prints one line instead: <code>Signet 26.b.0.1.7.9 (2026-11-28) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
+<h2 id="visualizing-a-system">Visualizing a system</h2>
+<p>In the system's working folder:</p>
+<pre><code class="language-sh">signet wiring.sg --graph | dot -Tsvg -o system.svg
+python3 visualizer.py wiring.sg -o diagram.svg --theme light --large --label car=10:speed
+</code></pre>
+<p><code>--graph</code> prints the system as a Graphviz graph without running it, and Graphviz's <code>dot</code> draws it (<code>sudo apt install graphviz</code>). <code>visualizer.py</code> draws it in the style of Starfire's System view, using only the standard library: it uses <code>signet.py</code> from its own folder if present, or else the <code>signet</code> command. A line is solid where its source Signal exists and faint where there is no data yet. In both, stepped feedback lines are dashed.</p>
+<h2 id="starfire">Starfire</h2>
+<p>In Starfire, Signet code goes in each test point's <strong>Signals</strong> box, and a point's Signal is written <code>10:module.port!</code>. If <code>signet.py</code> is next to <code>starfire.py</code>, Starfire imports it. See the <a href="https://github.com/ddesai76/starfire">Starfire README</a>.</p>
+<h2 id="license">License</h2>
+<p>MIT. The software is provided "as is", without warranty of any kind. See <code>LICENSE</code>.</p>
+</main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/haskell.min.js"></script>
+<script>
+// Signet colours as in Starfire's Signals box (static/test.html: sigHtml, sigTokens)
+const SIG_COMMANDS = new Set(("let where connect if then else elseif end break multiplex demultiplex echo output run when within by finish delay " +
+  "escape for next index route exit merge interchange belongs befits comment complete failed broken running column function subprocess return " +
+  "map warp unity listen Re Im abs arg conj power root text2num num2text ex ab ad lineage").split(" "));
+const SIG_FILE = /\.(sig|csv|txt|tsv|json|png|jpe?g|gif)$|!$/;
+const SIG_AFFIX = /(\.(?:sta|lta|lle))(?=[.!:]|$)/g;
+const SIG_TOKEN = new RegExp([
+  "(#.*)", "('[^'\\n]*'|\"[^\"\\n]*\")", "((?:[A-Za-z_]\\w*::)+(?:\\d+::)?)", "((?<=hex::)(?:0[xX])?[0-9A-Fa-f]+(?![A-Za-z0-9_]))",
+  "([A-Za-z0-9_-]+:\\$?[A-Za-z_][\\w.-]*!?)", "((?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?(?![A-Za-z0-9_.]))",
+  "([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\.[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*!?)", "(\\$[A-Za-z_]\\w*(?:\\.(?:sta|lta|lle)\\b)?)",
+  "([A-Za-z_]\\w*!?)"].join("|"), "g");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function sigHtml(text) {
+  let block = false;
+  return text.split("\n").map(line => {
+    const w = line.replace(/#.*/, "").trim().replace(/\s+/g, " ").toLowerCase();
+    if (block || w === "comment") { block = !(block && w === "end comment"); return `<span class="sg-c">${esc(line)}</span>`; }
+    return sigTokens(line);
+  }).join("\n");
+}
+function sigTokens(text) {
+  let out = "", at = 0;
+  const put = (s, cls) => { if (!s) return; s = esc(s); out += cls ? `<span class="${cls}">${s}</span>` : s; };
+  for (const m of text.matchAll(SIG_TOKEN)) {
+    put(text.slice(at, m.index));
+    const w = m[0].toLowerCase();
+    const cls = m[1] ? "sg-c" : m[2] ? "sg-s" : m[3] ? "sg-t" : m[4] || m[6] ? "sg-n" : m[9] && !w.endsWith("!") ? (w === "true" || w === "false" ? "sg-n"
+              : SIG_COMMANDS.has(w) ? "sg-k" : /^(and|or|not)$/.test(w) ? "" : "sg-v") : SIG_FILE.test(w) ? (/(\.sig|!)$/.test(w) ? "sg-g" : "sg-f") : "sg-v";
+    if (m[5] || m[7] || m[8] || m[9]) {
+      let k = 0;
+      for (const a of m[0].matchAll(SIG_AFFIX)) { put(m[0].slice(k, a.index), cls); put(a[1], "sg-k"); k = a.index + a[1].length; }
+      put(m[0].slice(k), cls);
+    } else put(m[0], cls);
+    at = m.index + m[0].length;
+  }
+  put(text.slice(at));
+  return out;
+}
+function consoleHtml(text) {          // $ commands, signet> entries in Signet colours, → output
+  return text.split("\n").map(line =>
+    line.startsWith("$ ") ? `<span class="sh-prompt">$</span> ${hljs.highlight(line.slice(2), { language: "bash" }).value}`
+    : line.startsWith("signet> ") ? `<span class="sg-prompt">signet&gt;</span> ${sigTokens(line.slice(8))}`
+    : line.startsWith("→") ? `<span class="out">${esc(line)}</span>` : esc(line)).join("\n");
+}
+hljs.configure({ ignoreUnescapedHTML: true });
+document.querySelectorAll("pre code").forEach(c => {
+  if (c.classList.contains("language-signet")) c.innerHTML = sigHtml(c.textContent);
+  else if (c.classList.contains("language-console")) c.innerHTML = consoleHtml(c.textContent);
+  else if (!c.classList.contains("language-plaintext")) hljs.highlightElement(c);
+  const b = document.createElement("button");
+  b.className = "copy"; b.type = "button"; b.textContent = "Copy";
+  b.onclick = () => navigator.clipboard.writeText(c.innerText).then(() => {
+    b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200);
+  });
+  c.parentElement.appendChild(b);
+});
+const links = [...document.querySelectorAll("nav li a")];
+const spy = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) links.forEach(a => a.classList.toggle("on", a.hash === "#" + e.target.id));
+}), { rootMargin: "0px 0px -75% 0px" });
+document.querySelectorAll("main h2[id], main h3[id]").forEach(h => spy.observe(h));
+</script>
+</body>
+</html>
