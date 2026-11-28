@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-17
-# VERSION:        0.1.5
+# UPDATED:        2026-11-28
+# VERSION:        0.1.6
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -64,15 +64,16 @@ d = folder(78, 79, extra=[('wave.py', wave), ('w.sg', 'run(wave)\nconnect(wave.w
 rc, o, e = sh(d, 'python3 signet.py w.sg'); check('ch7 saturate.sg and excess.sg', rc == 0 and '= 0.5, ' in o, o + e)
 
 # Ch10: the TVAC example with Rust stand-ins for tvac.rs and performance_test.rs
-if os.path.isdir(HERE + '/fixtures/chamber'):
-    d = folder(extra=[(n, open(HERE + '/fixtures/chamber/' + n).read()) for n in ('tvac.rs', 'performance_test.rs')])
-    open(d + '/run.sg', 'w').write(q(b[102]['text']).replace('delay(13500)', 'delay(1)') + '\n')
-    rc, o, e = sh(d, 'python3 signet.py run.sg', timeout=1200)
-    nm = lambda l: re.sub(r'made by [\w-]+:', 'made by F:', re.sub(r'\d{4}-\d\d-\d\dT[\d:]+Z', 'T', l.strip()))
-    want = [nm(l.replace('→', '').replace('.sig', '!')) for l in q(b[103]['text']).splitlines()]
-    got = [nm(l) for l in lines(o) if 'lineage' in l or l.startswith('  ')]
-    check('ch10 TVAC run + lineage (book output, names shown with !)', rc == 0 and got == want, '\n'.join(got) + '\nWANT\n' + '\n'.join(want) + e)
-    rc, o, e = sh(d, 'python3 signet.py --lineage performance_test.report!'); check('ch10 ./signet --lineage performance_test.report!', rc == 0, o + e)
+TVAC_RS = '// signet: in float::setpoint, out temperature\nuse signet::{get_f64, Stream};\nuse std::{thread, time::Duration};\nfn main() {\n    let sp = get_f64("setpoint");\n    let mut temp: Stream<f64> = Stream::new("temperature", "time", 1024);\n    let (mut t, mut x): (f64, f64) = (0.0, 20.0);\n    let step: f64 = if sp > x { 4.0 } else { -4.0 };\n    while (sp - x).abs() > step.abs() {\n        temp.write(t, x); t += 60.0; x += step;\n        thread::sleep(Duration::from_millis(20));\n    }\n    for _ in 0..20 {\n        temp.write(t, sp); t += 60.0;\n        thread::sleep(Duration::from_millis(20));\n    }\n}\n'
+PERF_RS = '// signet: in float::temperature, out bool::report\nuse signet::{get_f64, put};\nfn main() {\n    let t = get_f64("temperature");\n    put("report", &(-45.0..=65.0).contains(&t), "bool");\n}\n'
+d = folder(extra=[('tvac.rs', TVAC_RS), ('performance_test.rs', PERF_RS)])
+open(d + '/run.sg', 'w').write(q(b[102]['text']).replace('delay(13500)', 'delay(1)') + '\n')
+rc, o, e = sh(d, 'python3 signet.py run.sg', timeout=1200)
+nm = lambda l: re.sub(r'made by [\w-]+:', 'made by F:', re.sub(r'\d{4}-\d\d-\d\dT[\d:]+Z', 'T', l.strip()))
+want = [nm(l.replace('→', '').replace('.sig', '!')) for l in q(b[103]['text']).splitlines()]
+got = [nm(l) for l in lines(o) if 'lineage' in l or l.startswith('  ')]
+check('ch10 TVAC run + lineage (book output, names shown with !)', rc == 0 and got == want, '\n'.join(got) + '\nWANT\n' + '\n'.join(want) + e)
+rc, o, e = sh(d, 'python3 signet.py --lineage performance_test.report!'); check('ch10 ./signet --lineage performance_test.report!', rc == 0, o + e)
 
 # Ch16: the race, Python generator and Signet/Python competitors
 d = folder(110, 111, 112, extra=[('launch.sg', 'run(generator)\n')])
@@ -242,6 +243,29 @@ for blocks, wiring, args in (((17, 18, 19, 20), 'wiring.sg', ''), ((99, 100, 101
 d = folder(extra=[('m.py', '# signet: in text::t\n'), ('w.sg', 'connect(\'say "hi"\', m.t)\nrun(m)\n')])
 rc, o, e = sh(d, 'python3 signet.py w.sg --graph' + (' | dot -Tsvg -o q.svg' if shutil.which('dot') else ''))
 check('0.1.7.5 --graph escapes a quote in a constant', rc == 0, o + e)
+
+# ======== 26.b.0.1.7.7 additions: not in the book ========
+# The REPL: signet with no file reads entries from stdin; a bare expression is echoed
+mul = q(b[85]['text']) + '\n'
+d = folder(extra=[('multiply.py', mul)])
+sess = ('let v = [1, 2, 3]\nsum(v) * 2\nfunction f(x)\n  return x + 1\nend function\nf(4)\n'
+        'connect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\nmultiply.watts!\n')
+rc, o, e = sh(d, 'python3 signet.py', stdin=sess)
+check('0.1.7.7 REPL echoes bare expressions, keeps names, functions and connections',
+      rc == 0 and lines(o) == ['line 2: sum(v) * 2 = 12', 'line 6: f(4) = 5', 'line 10: multiply.watts! = 6.0'] and not e, o + e)
+rc, o, e = sh(d, 'python3 signet.py', stdin='let a = 1\nnosuch + 1\nlet b = 1 / 0\na + 1\n:vars\n:clear\na\n')
+check('0.1.7.7 REPL goes on past errors, :vars, :clear, exit 1',
+      rc == 1 and 'line 2: unknown name nosuch' in e and 'line 3: division by zero' in e and 'line 4: a + 1 = 2' in o
+      and 'a: int = 1' in o and 'b:' not in o and 'line 1: unknown name a' in e, o + e)
+rc, o, e = sh(d, 'python3 signet.py', stdin='for k = 0:1\n  echo(k)\nnext\n\nif 1 == 1 then\n')
+check('0.1.7.7 REPL: a blank line or the end shows what an open block lacks',
+      rc == 1 and 'line 3: expected the loop variable' in e and 'line 4: if without end if' in e, o + e)
+for book, blocks in ((5, (3, 4, 5)), (20, (17, 18, 19, 20))):   # the book's code typed in prints what the file prints
+    d = folder(*blocks)
+    lab = b[book]['label']
+    rc1, o1, e1 = sh(d, f'python3 signet.py {lab} --param volts=12 --param amps=0.3')
+    rc2, o2, e2 = sh(d, 'python3 signet.py --param volts=12 --param amps=0.3', stdin=open(d + '/' + lab).read())
+    check(f'0.1.7.7 REPL runs {lab} as the file does', rc1 == rc2 == 0 and lines(o1) == lines(o2), o1 + e1 + o2 + e2)
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

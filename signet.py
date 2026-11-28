@@ -2,8 +2,8 @@
 
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-19
-# VERSION:        26.b.0.1.7.5
+# UPDATED:        2026-11-28
+# VERSION:        26.b.0.1.7.7
 #
 
 """
@@ -28,6 +28,7 @@ import cmath
 import decimal
 import math
 import os
+import platform
 import re
 import shutil
 import signal
@@ -41,7 +42,7 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.7.5"
+VERSION = "26.b.0.1.7.7"
 API = 2                       # the interface Starfire uses; raised when it changes
 
 _PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -884,7 +885,7 @@ class _LineParser:
         raise self.err(f"expected a value, got {text!r}" if text else "expected a value")
 
 
-def parse_signals(code: str, inputs=()) -> list:
+def parse_signals(code: str, inputs=(), known=None) -> list:
     """Signet code as a list of statements, blocks nested as ("if", line, cond, then, else) and
     ("when", line, cond, within, by, text, body). `inputs` are names already declared (a module's input ports).
     Raises ValueError listing every bad line."""
@@ -990,6 +991,9 @@ def parse_signals(code: str, inputs=()) -> list:
         errors.append(f"line {opened.get(id(block), block[1])}: {block[0]} without {'next' if block[0] == 'for' else 'end ' + block[0]}")
     names = {n: False for n in inputs}
     funcs = {}                         # name -> (kind, argument count), in order of definition
+    if known is not None:              # the REPL: names and functions from earlier entries
+        names.update(known.get("names", {}))
+        funcs.update(known.get("funcs", {}))
     scope = {"kind": None, "locals": None, "name": None}
     banned = {"connect": "connect", "route": "route", "run": "run", "when": "when", "finish": "finish", "delay": "delay",
               "escape": "escape", "echo": "echo", "break": "break", "setindex": "index", "output": "output", "lineage": "lineage",
@@ -1199,6 +1203,8 @@ def parse_signals(code: str, inputs=()) -> list:
     walk(root)
     if errors:
         raise ValueError("\n".join(sorted(set(errors), key=lambda s: int(s.split()[1].rstrip(":")))))
+    if known is not None:
+        known["names"], known["funcs"] = names, funcs
     return root
 
 
@@ -10587,6 +10593,147 @@ class FolderHost:
             print(f"{module}: {e}", file=sys.stderr)
 
 
+_OPEN_BLOCK = re.compile(r"line \d+: \w+ without (end \w+|next)$")
+
+
+class _ReplSequence(Sequence):
+    """A Sequence kept for a whole REPL session: connections made in one entry may be run by a later one."""
+
+    def _end(self, state, kind, reason="", line=None):
+        pending, self._exec.pending = self._exec.pending, {}
+        super()._end(state, kind, reason, line)
+        self._exec.pending = pending
+
+
+def _repl_help() -> str:
+    return ("Type Signet code; a bare expression is echoed, as echo() would.\n"
+            "A block (if, when, for, function) runs once it is closed; a blank line shows what is wrong with it.\n"
+            "  :vars    variables and functions\n"
+            "  :clear   forget every variable, function and connection\n"
+            "  :help    this text\n"
+            "  :quit    leave (or Ctrl-D)")
+
+
+def repl(params, stdin=None) -> int:
+    """Signet a line at a time. With stdin not a terminal there is no banner or prompt, and the exit
+    status is 1 if any entry failed."""
+    stdin = stdin or sys.stdin
+    tty = stdin.isatty() and sys.stdout.isatty()
+    if tty:
+        try:
+            import readline  # noqa: F401  (line editing and history for input())
+        except ImportError:
+            pass
+        print(f"Signet {VERSION} (API {API}) on {platform.system()} {platform.machine()}, "
+              f"Python {platform.python_version()}\nType :help for help, Ctrl-D to leave.")
+    bold = tty and os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ and (os.name != "nt" or "WT_SESSION" in os.environ)
+    prompt = "\001\033[1m\002signet>\001\033[0m\002 " if bold else "signet> "
+    more = "   ...> "
+    failed = False
+
+    def fresh():
+        host = FolderHost(params)
+        return host, _ReplSequence("", None, host, now=time.monotonic()), {"names": {}, "funcs": {}}
+    host, seq, known = fresh()
+    done, buf = 0, []                 # lines entered so far; the entry being read
+    while True:
+        try:
+            if tty:
+                text = input(more if buf else prompt)
+            else:
+                text = stdin.readline()
+                if not text:
+                    raise EOFError
+                text = text.rstrip("\n")
+        except EOFError:
+            if tty:
+                print()
+            if buf:
+                try:
+                    parse_signals("\n" * done + "\n".join(buf), known=dict(known))
+                except ValueError as e:
+                    print(e, file=sys.stderr)
+                failed = True
+            break
+        except KeyboardInterrupt:
+            print()
+            buf = []
+            continue
+        cmd = text.strip()
+        if not buf and cmd.startswith(":"):
+            if cmd in (":quit", ":q", ":exit"):
+                break
+            elif cmd == ":help":
+                print(_repl_help())
+            elif cmd == ":clear":
+                host, seq, known = fresh()
+                done = 0
+            elif cmd == ":vars":
+                ctx = seq._exec.ctx
+                for k, (v, w) in ctx["root"].items():
+                    shown = "(live)" if isinstance(v, _Live) else f"{v.type} = {_show_value(v)}"
+                    print(f"{k}: {shown}")
+                for k, fn in ctx.get("funcs", {}).items():
+                    print(f"{k}({', '.join(' '.join([*w, n]) for w, n in fn['params'])}): {fn['kind']}")
+            else:
+                print(f"unknown command {cmd}; try :help", file=sys.stderr)
+            continue
+        if not cmd and not buf:
+            continue
+        force = not cmd                                   # a blank line ends an open block, as an error
+        if not force:
+            buf.append(text)
+        code = "\n" * done + "\n".join(buf)
+        trial = {"names": dict(known["names"]), "funcs": dict(known["funcs"])}
+        try:
+            prog = parse_signals(code, known=trial)
+        except ValueError as e:
+            errs = str(e).splitlines()
+            if not force and any(_OPEN_BLOCK.match(m) for m in errs):
+                continue                                  # a block still open: read on
+            prog = None
+            if len(buf) == 1:
+                try:                                      # a bare expression is echoed
+                    prog = parse_signals("\n" * done + f"echo({text.strip()})", known=trial)
+                except ValueError as e2:
+                    if errs == [f"line {done + 1}: can't read this line"]:
+                        e = e2                            # say why the expression is wrong
+            if prog is None:
+                print(e, file=sys.stderr)
+                failed, done, buf = True, done + len(buf), []
+                continue
+        try:
+            wiring = check_wiring(prog, host.module_ports, os.path.isfile)
+            if wiring:
+                raise ValueError("\n".join(wiring))
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            failed, done, buf = True, done + len(buf), []
+            continue
+        done, buf = done + len(buf), []
+        seq.prog, seq._gen, seq._watch = prog, seq._exec.block(prog), {}
+        seq.status = Status("waiting", "", "", None, [])
+        try:
+            while True:
+                st = seq.step(time.monotonic())
+                if st.state != "waiting":
+                    break
+                time.sleep(0.2)
+            if st.state != "broken" and host.wait_all():
+                failed = True
+        except KeyboardInterrupt:
+            st = seq.break_(time.monotonic(), "broken from the keyboard")
+        ctx = seq._exec.ctx
+        if st.state == "broken":
+            print(st.reason, file=sys.stderr)
+            failed = True
+            ctx["vars"] = ctx["root"]                    # keep only what the entry got as far as making
+            trial["names"] = {k: v for k, v in trial["names"].items() if k in known["names"] or k in ctx["root"]}
+            trial["funcs"] = {k: v for k, v in trial["funcs"].items() if k in ctx.get("funcs", {})}
+        known = trial
+    return 1 if failed and not tty else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="signet", description="Run a .signet (or .sg) file in the current folder.")
     ap.add_argument("file", nargs="?", help="the .signet or .sg file")
@@ -10614,8 +10761,17 @@ def main(argv=None) -> int:
         lines = lineage(os.path.basename(a.lineage), os.path.dirname(a.lineage) or ".")
         print("\n".join(lines))
         return 0 if lines and ", stamp ok" in lines[0] else 1
+    params = {}
+    for p in a.param:
+        name, eq, value = p.partition("=")
+        if not eq or not _PARAM_NAME.match(name.strip()):
+            print(f"bad --param {p!r}: expected NAME=VALUE", file=sys.stderr)
+            return 1
+        params[name.strip()] = value
     if not a.file:
-        ap.error("give a .signet or .sg file")
+        if a.check or a.connections or a.graph:
+            ap.error("give a .signet or .sg file")
+        return repl(params)
     try:
         with open(a.file, encoding="utf-8") as f:
             code = f.read()
@@ -10630,13 +10786,6 @@ def main(argv=None) -> int:
             return 1
         print(graph(c) if a.graph else json.dumps(c))
         return 0
-    params = {}
-    for p in a.param:
-        name, eq, value = p.partition("=")
-        if not eq or not _PARAM_NAME.match(name.strip()):
-            print(f"bad --param {p!r}: expected NAME=VALUE", file=sys.stderr)
-            return 1
-        params[name.strip()] = value
     try:
         host = FolderHost(params)
         ports = read_ports(code) or {}             # a module's own inputs are known names when it is checked
