@@ -4,7 +4,7 @@
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), a test design suite where each test point can run a module. It also runs on its own, as wiring code in any folder of modules.
 
-For further details, see [*The Signet Programming Language*] (Daniel Desai, 2026). 
+For further details, see *The Signet Programming Language* (Daniel Desai, 2026). 
 
 ## Contents
 
