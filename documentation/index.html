@@ -6,7 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SIGNET documentation</title>
-<meta name="description" content="Signet, a lightweight coordination language for building systems of programs written in any language.">
+<meta name="description" content="Signet (Signals Network) coordination language.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Intel+One+Mono:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@500;600;700&display=swap" rel="stylesheet">
@@ -93,7 +93,7 @@
 <h2 id="install">Install</h2>
 <p>From PyPI, as <code>signet-lang</code> (the command is <code>signet</code>). </p>
 <pre><code class="language-sh">pipx install signet-lang
-pipx upgrade signet-lang       # a newer release
+pipx upgrade signet-lang
 </code></pre>
 <p>On Linux, <code>#!/usr/bin/env signet</code> as a program's first line lets <code>chmod +x hello.sg &amp;&amp; ./hello.sg</code> run it.</p>
 <p><code>signet.py</code> needs only Python 3.8 or later and its standard library, so it also runs without installing: put <code>signet.py</code>, or the standalone <code>signet</code> binary, in the working folder. To build the binary, run <code>./build.sh</code> on Linux, or <code>powershell -ExecutionPolicy Bypass -File build.ps1</code> on Windows (needs <code>python -m pip install nuitka</code>).</p>
