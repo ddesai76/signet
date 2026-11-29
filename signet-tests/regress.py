@@ -276,9 +276,10 @@ if os.name != 'nt':
         cmd = ([BIN] if BIN else [sys.executable, SIG]) + list(args)
         pid, fd = pty.fork()
         if pid == 0:
-            os.environ.update({'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}); os.environ.pop('NO_COLOR', None)
+            os.environ.update({'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'})
+            for k in ('NO_COLOR', 'COLUMNS', 'LINES'): os.environ.pop(k, None)
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 40, cols, 0, 0))   # before exec: the REPL reads it at once
             os.execvp(cmd[0], cmd)
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, cols, 0, 0))
         out, sent, end = b'', False, time.time() + 20
         while time.time() < end:
             r, _, _ = select.select([fd], [], [], 0.2)
