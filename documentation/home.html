@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signet: a coordination language for multi-language modules</title>
+<meta name="description" content="Signet wires programs written in any language into systems that pass results to one another as Signals.">
+<meta property="og:title" content="Signet: a coordination language for multi-language modules">
+<meta property="og:description" content="Signet wires programs written in any language into systems that pass results to one another as Signals.">
+<meta property="og:image" content="https://signet-lang.org/static/img/og.png">
+<link rel="preload" href="static/fonts/B612Mono-Regular.woff2" as="font" type="font/woff2" crossorigin="">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="static/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="./" aria-current="page"><span class="mark">SIGNET</span></a>
+    <nav class="tabs" aria-label="Site">
+      <a href="documentation/">DOCUMENTATION</a>
+      <a href="https://github.com/ddesai76/starfire">STARFIRE</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <div class="sub">Signet 26.b.0.1.8.4 · coordination language · FREE AND open source</div>
+    <h1>Technical computing,<br>built for test engineering<br>and model-based design.</h1>
+    <p class="lead">Signet (Signals Network) is a lightweight coordination language for building systems of programs written in any language.&nbsp; Together, Signet and Starfire enable a test evolution or prototype to be organized, visualized, and evaluated as a System of Signals.</p>
+    <div class="cta">
+      <a class="btn big go" href="documentation/#install">Install</a>
+      <a class="btn big" href="book/">Read the book</a>
+    </div>
+    <div class="hint"><code>pipx install signet-lang</code></div>
+    <figure class="hero-fig">
+      <img src="static/img/hero-aerothermal.webp" width="3200" height="1656" alt="Aerothermal model of a Titan entry heat shield at peak heating, t = 190 s: shield and shock layer on the left, gauges for altitude 268 km, speed 18,898 km/h, density, Mach 18.8, dynamic pressure 4.66 kPa and stagnation heating 55.4 W/cm² on the right">
+      <figcaption>Peak heating on a Titan entry heat shield, t = 190 s. Wired by <code>reentry.sg</code>: atmosphere, geometry and trajectory modules in C++, aerothermal in Julia.&nbsp;</figcaption>
+    </figure>
+  </div>
+
+  <section id="sg-code">
+    <div class="wrap">
+      <div class="side-head">Hello, Signal</div>
+      <p class="lede">Every language starts by saying hello. Signet says it with a Signal! This example shows a Signet module with an output port, a C++ module to receive it, and three lines of wiring between them. Modules declare their ports in a comment.</p>
+      <div class="lang sf" aria-label="Supported module languages"><span class="mod-sg">Signet</span><span class="mod-py">Python</span><span class="mod-jl">Julia</span><span class="mod-a68">ALGOL 68</span><span class="mod-src">C</span><span class="mod-src">C++</span><span class="mod-src">Rust</span><span class="mod-src">Ada</span><span class="mod-src">Fortran</span><span class="mod-src">Haskell</span></div>
+      <div class="code2">
+        <div>
+          <h3><span class="mod-sg">hello.sg</span></h3>
+<pre><span class="sg-c"># signet: out text::message</span>
+<span class="sg-k">let</span> <span class="sg-v">hello</span> = <span class="sg-s">'Hello, world!'</span>
+<span class="sg-k">output</span>(<span class="sg-t">text::</span><span class="sg-v">message</span>, <span class="sg-v">hello</span>)</pre>
+        </div>
+        <div>
+          <h3><span class="mod-src">world.cpp</span></h3>
+<pre>// signet: in text::input
+#include &lt;signet.hpp&gt;
+#include &lt;iostream&gt;
+int main() {
+    auto m = signet::in&lt;std::string&gt;("input");
+    std::cout &lt;&lt; m &lt;&lt; '\n';
+    return 0;
+}</pre>
+        </div>
+        <div>
+          <h3><span class="mod-sg">messenger.sg</span></h3>
+<pre><span class="sg-k">run</span>(<span class="sg-v">hello</span>)
+<span class="sg-k">connect</span>(<span class="sg-g">hello.message!</span>, <span class="sg-v">world.input</span>)
+<span class="sg-k">run</span>(<span class="sg-v">world</span>)</pre>
+        </div>
+        <div>
+          <h3>run it</h3>
+<pre>$ signet messenger.sg
+<span class="out">→ Hello, world!</span></pre>
+        </div>
+      </div>
+      <p class="note">Signet compiles a source module the first time it runs, and again only when its source or Signet changes. <code>signet --export-helpers include</code> writes the helper for each language.</p>
+    </div>
+  </section>
+
+  <section id="sg-signals">
+    <div class="wrap">
+      <div class="side-head">Signals you can trust</div>
+      <p class="lede">A Signal is written as JSON and identified in code with <code>&lt;!&gt;</code>&nbsp;&nbsp;When a module's run ends cleanly, each Signal is stamped with the hash of its inputs, where they came from, and the module file.</p>
+      <span class="fl">messenger.sg, line 4</span>
+<pre><span class="sg-k">lineage</span>(<span class="sg-g">hello.message!</span>)
+<span class="out">line 4: lineage of hello.message!
+  hello.message! = "Hello, world!"  text  made by messenger:hello.message at 2026-11-29T17:10:34Z, stamp ok
+    module hello.sg (unchanged)
+    no inputs</span></pre>
+      <p class="note"><code>lineage</code> checks the hashes rather than printing them. <code>stamp ok</code> means the Signal still matches its hash, and <code>(unchanged)</code> means <code>hello.sg</code> still matches the hash recorded when it ran. Edit <code>hello.sg</code> afterwards and that line reads <code>(changed since)</code>; edit the Signal file itself and <code>lineage</code> stops with <code>no valid stamp</code>.</p>
+    </div>
+  </section>
+
+  <section id="sg-where">
+    <div class="wrap">
+      <div class="side-head">Three ways to run Signet</div>
+      <div class="cols" style="margin-top:20px">
+        <div class="card"><span class="sub">As a command</span><h3>In the REPL</h3><p>Run <code>signet</code> with no file. An expression prints its value. Names, functions and connections carry from one entry to the next.</p></div>
+        <div class="card"><span class="sub">As a script</span><h3>In a .sg file</h3><p>Run <code>signet file.sg</code>. On Linux, <code>#!/usr/bin/env signet</code> as the first line makes the script executable.</p></div>
+        <div class="card"><span class="sub">In Starfire</span><h3>Inside a test point</h3><p>Code goes in each point's Signals box, where a point's Signal is written as&nbsp;<code>10:module.port!</code></p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="tag"><span class="mark">SIGNET</span> &nbsp;Technical computing, built for test engineering and model-based design.</p>
+    <span class="sp">MIT licensed · © 2026 Daniel Desai</span>
+  </div>
+</footer>
+</body></html>
