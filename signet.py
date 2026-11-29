@@ -10716,7 +10716,9 @@ def repl(params, stdin=None, quiet=False) -> int:
                  else "\033[38;5;214m" if "256" in os.environ.get("TERM", "") else "\033[33m")
     if tty:
         try:
-            import readline  # noqa: F401  (line editing and history for input())
+            import readline     # line editing and history for input()
+            if getattr(readline, "backend", "") == "editline" or "libedit" in (readline.__doc__ or ""):
+                color = False   # libedit prints \001...\002 parts ahead of the text: the prompt would lose its color
         except ImportError:
             pass
         if not quiet:

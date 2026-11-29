@@ -3,7 +3,7 @@
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-11-29
-# VERSION:        0.1.8.5
+# VERSION:        0.1.8.6
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -23,7 +23,7 @@ def folder(*idx, extra=()):
     for name, text in extra: open(f'{d}/{name}', 'w').write(text)
     return d
 def sh(d, cmd, timeout=900, stdin=None, env=None):
-    if BIN: cmd = cmd.replace('python3 signet.py', BIN)
+    if BIN: cmd = cmd.replace('python3 signet.py', f'"{BIN}"')   # quoted: the path may hold spaces (C:\Program Files)
     r = subprocess.run(cmd, cwd=d, shell=True, capture_output=True, text=True, timeout=timeout, input=stdin, env=env)
     return r.returncode, r.stdout, r.stderr
 def check(name, cond, detail=''):
@@ -273,7 +273,7 @@ for book, blocks in ((5, (3, 4, 5)), (20, (17, 18, 19, 20))):   # the book's cod
 if os.name != 'nt':
     import pty, select, struct, fcntl, termios, time
     def tty_repl(cols, *args):
-        cmd = (BIN.split() if BIN else [sys.executable, SIG]) + list(args)
+        cmd = ([BIN] if BIN else [sys.executable, SIG]) + list(args)
         pid, fd = pty.fork()
         if pid == 0:
             os.environ.update({'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}); os.environ.pop('NO_COLOR', None)
@@ -289,11 +289,13 @@ if os.name != 'nt':
                 os.write(fd, b'1 + 1\r\x04'); sent = True
         os.waitpid(pid, 0)
         return out.decode(errors='replace').replace('\x01', '').replace('\x02', '')   # readline's markers: libedit may pass them on
+    import readline   # libedit (macOS Pythons) gets a plain prompt
+    LIBEDIT = getattr(readline, 'backend', '') == 'editline' or 'libedit' in (readline.__doc__ or '')
     o = tty_repl(80)
     for part, ok in (('amber logotype', '\x1b[38;2;255;176;0m   _____' in o),
                      ('documentation link', '     signet-lang.org/documentation' in o),
                      ('version and date', f'Version {ver} (' in o),
-                     ('amber prompt', '\x1b[1m\x1b[38;2;255;176;0msignet>' in o),
+                     ('amber prompt', '\x1b[1m\x1b[38;2;255;176;0msignet>' in o or LIBEDIT and '\r\nsignet> ' in o),
                      ('1 + 1 -> 2', '\r\n2\r\n' in o)):
         check(f'0.1.7.9 banner: {part}', ok, repr(o)[-600:] if part in ('amber prompt', '1 + 1 -> 2') else repr(o))   # check keeps 600 chars
     o = tty_repl(70)
