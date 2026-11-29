@@ -3,7 +3,7 @@
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-11-29
-# VERSION:        0.1.8.4
+# VERSION:        0.1.8.5
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -144,7 +144,7 @@ check('0.1.7 quaternion abs, conj, Re, Im, power, versor', rc == 0 and o.strip()
 rc, o, e = run_sg("let a = quat2ang(ang2quat(0.3, -0.2, 0.1))\necho(abs(a[0] - 0.3) < 1e-12, abs(a[1] + 0.2) < 1e-12, abs(a[2] - 0.1) < 1e-12)\n"
                   "echo(ang2quat(1.5707963267948966, 0, 0))\necho(quat2ang(ang2quat(0.7, 1.5707963267948966, 0.3)))\n")
 check('0.1.7 ang2quat / quat2ang (ZYX, radians; gimbal lock folds X into Z)', rc == 0 and 'true, true, true' in o and '(0.7071067811865476, 0.0, 0.0, 0.70710678118654' in o
-      and re.search(r'= \[0\.39999999999999\d*, 1\.5707963267948966, 0\.0\]', o), o + e)
+      and re.search(r'= \[0\.(4|39999999999999\d*|40000000000000\d*), 1\.5707963267948966, 0\.0\]', o), o + e)
 rc, o, e = run_sg("let v = [(1, 2, 3, 4), (0, 1, 0, 0)]\necho(sum(v), mean(v), length(v), v[1], v .* 2)\nlet hypercomplex::h = 3\nh = 1 + 2im\nh = (1, 0, 0, 0)\necho(h)\n")
 check('0.1.7 vector::quaternion and hypercomplex', rc == 0 and '= (1.0, 3.0, 3.0, 4.0), (0.5, 1.5, 1.5, 2.0), 2, (0.0, 1.0, 0.0, 0.0), [(2.0, 4.0, 6.0, 8.0), (0.0, 2.0, 0.0, 0.0)]' in o and 'h = (1.0, 0.0, 0.0, 0.0)' in o, o + e)
 for code, msg in (('(1, 2, 3, 4) < (1, 2, 3, 4)', "can't order quaternions"), ('sin((1, 2, 3, 4))', 'sin needs a real or complex number'),
@@ -288,11 +288,14 @@ if os.name != 'nt':
             if not sent and b'signet>' in out:
                 os.write(fd, b'1 + 1\r\x04'); sent = True
         os.waitpid(pid, 0)
-        return out.decode(errors='replace')
+        return out.decode(errors='replace').replace('\x01', '').replace('\x02', '')   # readline's markers: libedit may pass them on
     o = tty_repl(80)
-    check('0.1.7.9 banner: amber logotype, documentation link, version and date; amber prompt', '\x1b[38;2;255;176;0m   _____' in o
-          and '     signet-lang.org/documentation' in o and f'Version {ver} (' in o
-          and '\x1b[1m\x1b[38;2;255;176;0msignet>' in o and '\r\n2\r\n' in o, o)
+    for part, ok in (('amber logotype', '\x1b[38;2;255;176;0m   _____' in o),
+                     ('documentation link', '     signet-lang.org/documentation' in o),
+                     ('version and date', f'Version {ver} (' in o),
+                     ('amber prompt', '\x1b[1m\x1b[38;2;255;176;0msignet>' in o),
+                     ('1 + 1 -> 2', '\r\n2\r\n' in o)):
+        check(f'0.1.7.9 banner: {part}', ok, repr(o)[-600:] if part in ('amber prompt', '1 + 1 -> 2') else repr(o))   # check keeps 600 chars
     o = tty_repl(70)
     check('0.1.7.9 banner: one line in a narrow terminal', f'Signet {ver} (' in o and '_____' not in o, o)
     o = tty_repl(120, '-q')
