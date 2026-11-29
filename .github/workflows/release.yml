@@ -1,7 +1,7 @@
 # release.yml:    PUBLISH SIGNET TO PYPI (signet-lang) FROM A TAG, ONCE THE REGRESSION PASSES
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-17
-# VERSION:        26.b.0.1.7
+# UPDATED:        2026-11-29
+# VERSION:        26.b.0.1.8.6
 #
 # Release: bump VERSION, signet.py and pyproject.toml together, then `git tag v<VERSION> && git push --tags`.
 # One-time setup on pypi.org: add this repo as a trusted publisher for signet-lang (workflow release.yml,
@@ -16,7 +16,7 @@ jobs:
   regress:
     uses: ./.github/workflows/regress.yml
     with:
-      os: '["ubuntu-latest"]'      # Windows joins once it passes
+      os: '["ubuntu-latest", "windows-latest", "macos-latest"]'
 
   build:
     needs: regress
