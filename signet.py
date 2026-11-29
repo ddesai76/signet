@@ -474,6 +474,18 @@ class _LineParser:
                 raise self.err("lineage takes a Signal, such as lineage(report.pass.sig)")
             self.expect_op(")")
             node = ("lineage", self.line, text)
+        elif self.kw("celerity") and self.peek(1) == ("op", "("):     # celerity(1000), or celerity(gain, 50) for one module
+            self.take()
+            self.expect_op("(")
+            mod = None
+            if self.peek()[0] == "name" and self.peek(1) == ("op", ","):
+                mod = self.ident("a module")
+                self.take()
+            v = self.expr()
+            self.expect_op(")")
+            if v[0] != "num" or not v[1] > 0:
+                raise self.err("celerity takes a number above 0, such as celerity(1000) or celerity(gain, 50)")
+            node = ("celerity", self.line, mod, v[1])
         elif self.callable_name():
             name, depth, j = self.take()[1], 0, self.i
             while j < len(self.t):
@@ -938,6 +950,7 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
     stack = [(None, root)]
     inside = {"if": "an if", "when": "a when", "for": "a loop", "function": "a function", "subprocess": "a subprocess"}
     opened = {}                        # an elseif's if -> the line of the if that began the chain
+    celerity = {}                      # None (the System) or a module -> the line that set it
     for node in flat:
         kind, line = node[0], node[1]
         if kind == "if":
@@ -995,6 +1008,13 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
                 errors.append(f"line {line}: end {node[2]} without {node[2]}")
                 continue
             stack.pop()
+        elif kind == "celerity":
+            if len(stack) > 1:
+                errors.append(f"line {line}: celerity can only be set at the top, not inside {inside[stack[-1][0][0]]}")
+            elif node[2] in celerity:
+                errors.append(f"line {line}: the celerity{'' if node[2] is None else ' of ' + node[2]} is already set on line {celerity[node[2]]}")
+            celerity.setdefault(node[2], line)
+            stack[-1][1].append(node)
         else:
             if kind == "let" and len(stack) > 1 and stack[-1][0][0] in ("if", "when", "for"):
                 errors.append(f"line {line}: let and where can't be inside " + inside[stack[-1][0][0]])
@@ -10199,7 +10219,8 @@ def read_ports(text: str):
     """A module's declared ports from its `signet: in float::volts, out float::watts` comment lines
     (after #, //, -- or !): {"in": {name: words}, "out": {name: words}, "default": {name: input entry}}, or None if
     it declares none. An input given a value, `in float::c = 0.0`, is optional: unconnected, it gets that value.
-    Raises ValueError for a bad declaration."""
+    `celerity 100` (Hz, or per unit of a series' domain) and `window 4096` (most samples in a vector, series or
+    stream) add "celerity" and "window" keys. Raises ValueError for a bad declaration."""
     lines = _PORT_LINE.findall(text)
     for block in _PORT_BLOCK.findall(text):        # in a comment block, signet: lines need no comment mark,
         decl = None                                 # and one ending in a comma goes on to the next line
@@ -10222,6 +10243,19 @@ def read_ports(text: str):
     for line in lines:
         line = re.sub(r"\s*#\s*$", "", line)       # ALGOL 68: # signet: in float::volts #
         for item in (s.strip() for s in line.split(",")):
+            t = re.fullmatch(r"(celerity|window)\s+(\S+)", item, re.I)
+            if t:
+                key = t.group(1).lower()
+                if key in ports:
+                    raise ValueError(f"{key} is declared twice")
+                try:
+                    v = float(t.group(2)) if key == "celerity" else int(t.group(2))
+                except ValueError:
+                    v = 0
+                if not (v > 0 and math.isfinite(v)):
+                    raise ValueError(f"{key} takes {'a number' if key == 'celerity' else 'a whole number'} above 0, got {t.group(2)!r}")
+                ports[key] = v
+                continue
             m = _PORT_ITEM.match(item)
             if not m:
                 raise ValueError(f"bad port declaration {item!r}: expected in <name> or out <name>, with an optional type")
@@ -10243,6 +10277,27 @@ def read_ports(text: str):
                     sv = _SV(float(sv.value), "float", sv.source)
                 ports["default"][name] = {"value": sv.value, "type": sv.type or infer_type(sv.value), "source": sv.source}
     return ports
+
+
+def timing(code, ports=lambda m: None) -> dict:
+    """The System's celerity and each module's: {"system": hz or None, "modules": {module: hz or None}}.
+    A module's is set by celerity(module, n) in the wiring, else its own signet: line, else the System's."""
+    nodes = list(_walk(parse_signals(code) if isinstance(code, str) else code))
+    system, set_here, mods = None, {}, []
+    for nd in nodes:
+        if nd[0] == "celerity":
+            if nd[2] is None:
+                system = float(nd[3])
+            else:
+                set_here[nd[2]] = float(nd[3])
+        found = [nd[4]] if nd[0] == "connect" else [it[1] for it in nd[4]] if nd[0] == "route" and nd[2] == "exit" \
+            else [nd[2]] if nd[0] == "run" and isinstance(nd[2], str) and not nd[2].isdigit() else []
+        mods += [m for m in found if m and m not in mods]
+    out = {}
+    for m in mods:
+        own = (ports(m) or {}).get("celerity")
+        out[m] = set_here.get(m, system if own is None else float(own))
+    return {"system": system, "modules": out}
 
 
 _KIND_HINT = {"range": ": a range is written {lo, hi}", "vector": ": a vector is written [a, b, ...]"}
@@ -10294,6 +10349,9 @@ def check_wiring(code, ports=lambda m: None, is_file=lambda t: False) -> list:
                     targets.setdefault((mod, port), nd[1])
     known = {m for m, _ in targets} | {nd[2] for nd in nodes if nd[0] == "run" and isinstance(nd[2], str) and not nd[2].isdigit()}
     cache, errors, here = {}, [], [0]
+    for nd in nodes:
+        if nd[0] == "celerity" and nd[2] is not None and nd[2] not in known:
+            errors.append(f"line {nd[1]}: celerity({nd[2]}, ...): {nd[2]} isn't connected or run here")
     def decl(m):
         if m not in cache:
             try:
@@ -10400,6 +10458,15 @@ def _input_fits(want, got, value) -> bool:
     return type_ok(want, _SV(value, "::".join(got), file=file))
 
 
+def _samples(v):
+    """How many samples a vector or series value holds, else None."""
+    if isinstance(v, dict) and "values" in v:
+        v = v["values"]
+    if isinstance(v, dict):                       # complex or quaternion values, by part
+        v = v.get("re", v.get("w"))
+    return len(v) if isinstance(v, list) else None
+
+
 def contract_errors(module: str, ports, inputs=None, written=None) -> list:
     """Run-time checks against a module's declared ports: before a run (inputs), after it (written .sig names)."""
     if not ports:
@@ -10415,6 +10482,9 @@ def contract_errors(module: str, ports, inputs=None, written=None) -> list:
                 src = f" (from {src})" if src.startswith(("line ", "$")) or src.endswith("!") else ""
                 errs.append(f"{module}.{port} takes {'::'.join(want)}, got {'::'.join(got)}{src}"
                             + (_KIND_HINT.get(want[0], "") if want[0] != got[0] else ""))
+            n = _samples(v.get("value"))
+            if n is not None and n > ports.get("window", n):
+                errs.append(f"{module}.{port} holds at most {ports['window']} samples, got {n}")
         if missing:
             errs.append(f"{module} needs input{'s' * (len(missing) > 1)} {', '.join(missing)}: nothing is connected")
         if extra:

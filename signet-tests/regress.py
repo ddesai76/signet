@@ -384,6 +384,42 @@ if shutil.which('julia'):
 else:
     results.append(('0.1.8.3 julia/Signet loads as a package', None, 'julia not installed')); print('SKIP 0.1.8.3 julia/Signet loads as a package (julia not installed)')
 
+# ======== 26.b.0.1.8.6 additions: not in the book (celerity and window, for sgc) ========
+TIME = ('import os, sys, json, signet\n'
+        'ports = lambda m: signet.read_ports(open(m + ".py").read()) if os.path.exists(m + ".py") else None\n'
+        'print(json.dumps(signet.timing(open(sys.argv[1]).read(), ports), sort_keys=True))\n')
+FAST = '# signet: celerity 100, window 3, in vector::float::v, out float::y\nfrom signet import signals\nsignals.y = sum(signals.v)\n'
+d = folder(extra=[('time.py', TIME), ('fast.py', FAST), ('slow.py', '# signet: in float::x, out float::y\nfrom signet import signals\nsignals.y = signals.x\n'),
+                  ('t.sg', 'celerity(1000)\ncelerity(slow, 50)\nconnect([1.0, 2.0], fast.v)\nrun(fast)\nconnect(fast.y!, slow.x)\nrun(slow)\necho(slow.y!)\n'),
+                  ('u.sg', 'connect([1.0], fast.v)\nrun(fast)\nrun(slow)\n'),
+                  ('big.sg', 'connect([1.0, 2.0, 3.0, 4.0], fast.v)\nrun(fast)\n'),
+                  ('name.sg', 'let celerity = 3\necho(celerity)\n')])
+rc, o, e = sh(d, f'"{sys.executable}" time.py t.sg')
+check('0.1.8.6 timing(): the System\'s celerity, a module\'s own, one set in the wiring',
+      rc == 0 and json.loads(o) == {'modules': {'fast': 100.0, 'slow': 50.0}, 'system': 1000.0}, o + e)
+rc, o, e = sh(d, f'"{sys.executable}" time.py u.sg')
+check('0.1.8.6 timing(): without celerity(...), a module without one is untimed',
+      rc == 0 and json.loads(o) == {'modules': {'fast': 100.0, 'slow': None}, 'system': None}, o + e)
+rc, o, e = sh(d, 'python3 signet.py t.sg')
+check('0.1.8.6 a System with celerity runs as before', rc == 0 and 'slow.y! = 3.0' in o, o + e)
+rc, o, e = sh(d, f'"{sys.executable}" -c "import signet; print(signet.read_ports(open(\'fast.py\').read()))"')
+check('0.1.8.6 read_ports: celerity and window keys', rc == 0 and "'celerity': 100.0" in o and "'window': 3" in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py big.sg')
+check('0.1.8.6 window: an input longer than its window stops the run', rc != 0 and 'fast.v holds at most 3 samples, got 4' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py name.sg')
+check('0.1.8.6 celerity is still a name', rc == 0 and 'celerity = 3' in o, o + e)
+for code, msg in (('celerity(0)', 'line 1: celerity takes a number above 0'),
+                  ('celerity(10)\ncelerity(20)', 'line 2: the celerity is already set on line 1'),
+                  ('if true then\ncelerity(10)\nend if', 'line 2: celerity can only be set at the top, not inside an if'),
+                  ('celerity(g, 5)\nrun(fast)', "line 1: celerity(g, ...): g isn't connected or run here")):
+    open(os.path.join(d, 'bad.sg'), 'w').write(code + '\n')
+    rc, o, e = sh(d, 'python3 signet.py bad.sg --check')
+    check(f'0.1.8.6 stops: {msg}', rc != 0 and msg in o + e, o + e)
+for head, msg in (('celerity 0', 'celerity takes a number above 0'), ('window 1.5', 'window takes a whole number above 0'),
+                  ('window 4, window 8', 'window is declared twice')):
+    rc, o, e = sh(d, f'"{sys.executable}" -c "import signet; signet.read_ports(\'# signet: {head}, out float::y\')"')
+    check(f'0.1.8.6 read_ports refuses: {msg}', rc != 0 and msg in e, o + e)
+
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')
 sys.exit(1 if bad else 0)
