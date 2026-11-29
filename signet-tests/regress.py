@@ -300,7 +300,17 @@ if os.name != 'nt':
                      ('1 + 1 -> 2', '\r\n2\r\n' in o)):
         check(f'0.1.7.9 banner: {part}', ok, repr(o)[-600:] if part in ('amber prompt', '1 + 1 -> 2') else repr(o))   # check keeps 600 chars
     o = tty_repl(70)
-    check('0.1.7.9 banner: one line in a narrow terminal', f'Signet {ver} (' in o and '_____' not in o, o)
+    ok = f'Signet {ver} (' in o and '_____' not in o
+    if not ok:   # diagnostic: the size a process sees in the same 70-column terminal, before and after readline
+        open(os.path.join(tempfile.gettempdir(), 'size.py'), 'w').write(
+            "import os, shutil, sys\n"
+            "def show(at): print(at, os.environ.get('COLUMNS'), os.environ.get('LINES'), os.get_terminal_size(1), shutil.get_terminal_size(), flush=True)\n"
+            "show('before readline:')\nimport readline\nshow('after readline:')\n")
+        BIN_, SIG_ = BIN, SIG
+        BIN, SIG = None, os.path.join(tempfile.gettempdir(), 'size.py')
+        o += '\n' + tty_repl(70)
+        BIN, SIG = BIN_, SIG_
+    check('0.1.7.9 banner: one line in a narrow terminal', ok, repr(o)[-600:])
     o = tty_repl(120, '-q')
     check('0.1.7.9 -q: no banner', 'Documentation' not in o and f'Signet {ver}' not in o and 'signet>' in o, o)
 
