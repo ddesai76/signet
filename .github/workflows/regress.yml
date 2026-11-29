@@ -1,7 +1,7 @@
-# regress.yml:    SIGNET REGRESSION ON LINUX AND WINDOWS: FROM SOURCE, THE PIPX INSTALL, AND THE STANDALONE AND ONEFILE BINARIES
+# regress.yml:    SIGNET REGRESSION ON LINUX, WINDOWS AND MACOS: FROM SOURCE, THE PIPX INSTALL, AND THE STANDALONE AND ONEFILE BINARIES
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-17
-# VERSION:        26.b.0.1.7
+# UPDATED:        2026-11-29
+# VERSION:        26.b.0.1.8.3
 #
 # Expects regress.py and blocks.json in signet-tests/ at the top of the repo.
 
@@ -15,16 +15,16 @@ on:
       os:
         description: JSON list of runners
         type: string
-        default: '["ubuntu-latest", "windows-latest"]'
+        default: '["ubuntu-latest", "windows-latest", "macos-latest"]'
 
 jobs:
   regress:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}     # Windows reports but doesn't block, for now
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}     # Windows and macOS report but don't block, for now
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
@@ -47,6 +47,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc g++ gnat gfortran algol68g graphviz patchelf
+      - name: Toolchains (macOS; gcc and g++ are Apple clang, gfortran from Homebrew's gcc, no Ada)
+        if: runner.os == 'macOS'
+        run: brew install gcc algol68g graphviz
       - name: Toolchains (Windows; MSYS2 UCRT64 for gcc, g++, gfortran, gnatmake)
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
@@ -68,6 +71,7 @@ jobs:
         shell: bash
         run: |
           for t in python3 gcc g++ gfortran gnatmake rustc julia ghc a68g dot; do echo "$t: $(command -v $t || echo missing)"; done
+          python3 signet.py --toolchains
 
       - name: regress.py from source
         run: python3 signet-tests/regress.py .
@@ -82,6 +86,7 @@ jobs:
           python3 signet-tests/regress.py . "$bin"
 
       - name: Nuitka
+        if: runner.os != 'macOS'
         run: python3 -m pip install nuitka zstandard
       - name: Build and regress the standalone binary (Linux)
         if: runner.os == 'Linux'
@@ -93,13 +98,30 @@ jobs:
         run: |
           ./build.sh --onefile
           python3 signet-tests/regress.py . "dist/signet-$(cat VERSION)-linux-x86_64-onefile/signet/signet"
-      - name: Build and regress the standalone binary (Windows)
+      - name: Build and regress the standalone binary, and build its installer (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./build.ps1
+          choco install innosetup -y --no-progress
+          ./build.ps1 -Installer
           if ($LASTEXITCODE) { exit 1 }
           python3 signet-tests/regress.py . "dist/signet-$((Get-Content VERSION -TotalCount 1).Trim())-windows-x86_64/signet/signet.exe"
+      - name: Install, check and uninstall (Windows; per user)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -TotalCount 1).Trim()
+          Start-Process -Wait "dist/signet-$v-windows-x86_64-setup.exe" '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Signet'
+          & "$dir\signet.exe" --version
+          if ($LASTEXITCODE) { exit 1 }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (";$path;" -notlike "*;$dir;*") { Write-Error "not on PATH: $path"; exit 1 }
+          Start-Process -Wait "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          for ($k = 0; $k -lt 60 -and (Test-Path "$dir\signet.exe"); $k++) { Start-Sleep 1 }   # it hands off to a copy of itself
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (";$path;" -like "*;$dir;*") { Write-Error "still on PATH: $path"; exit 1 }
+          if (Test-Path "$dir\signet.exe") { Write-Error 'signet.exe left behind'; exit 1 }
       - name: Build and regress the onefile binary (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -111,4 +133,6 @@ jobs:
         if: always()
         with:
           name: signet-${{ matrix.os }}
-          path: dist/*.*z*
+          path: |
+            dist/*.*z*
+            dist/*-setup.exe

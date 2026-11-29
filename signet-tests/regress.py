@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-28
-# VERSION:        0.1.7
+# UPDATED:        2026-11-29
+# VERSION:        0.1.8.4
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -16,14 +16,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 b = json.load(open(os.path.join(HERE, 'blocks.json')))
 q = lambda t: t.replace('‘', "'").replace('’', "'")
 results = []
+UTF8 = dict(os.environ, PYTHONUTF8='1')   # the book's sys2dot.py prints →: on Windows it needs UTF-8 mode (the default from Python 3.15)
 def folder(*idx, extra=()):
     d = tempfile.mkdtemp(prefix='reg_'); shutil.copy(SIG, d)
     for i in idx: open(f"{d}/{b[i]['label']}", 'w').write(q(b[i]['text']) + '\n')
     for name, text in extra: open(f'{d}/{name}', 'w').write(text)
     return d
-def sh(d, cmd, timeout=900, stdin=None):
+def sh(d, cmd, timeout=900, stdin=None, env=None):
     if BIN: cmd = cmd.replace('python3 signet.py', BIN)
-    r = subprocess.run(cmd, cwd=d, shell=True, capture_output=True, text=True, timeout=timeout, input=stdin)
+    r = subprocess.run(cmd, cwd=d, shell=True, capture_output=True, text=True, timeout=timeout, input=stdin, env=env)
     return r.returncode, r.stdout, r.stderr
 def check(name, cond, detail=''):
     results.append((name, bool(cond), detail)); print(('PASS ' if cond else 'FAIL ') + name + ('' if cond else f'\n     {detail[:600]}'))
@@ -89,7 +90,7 @@ check('ch17 reentry.sg wiring parses (modules not in the book)', 'line' in e and
 # App E: connections -> sys2dot -> dot; visualizer.py
 # sys2dot.py as the book prints it (block 128), plus the closing line the book omits (erratum, 2nd edition)
 d = folder(17, 18, 19, 20, extra=[('sys2dot.py', q(b[128]['text']) + '\nprint("}")\n')]); shutil.copy(REL + '/visualizer.py', d)
-rc, o, e = sh(d, 'python3 signet.py wiring.sg --connections | python3 sys2dot.py | dot -Tsvg -o system_1.svg')
+rc, o, e = sh(d, 'python3 signet.py wiring.sg --connections | python3 sys2dot.py | dot -Tsvg -o system_1.svg', env=UTF8)
 check('appE --connections | sys2dot.py | dot', rc == 0 and os.path.getsize(d + '/system_1.svg') > 500, o + e)
 sh(d, 'python3 signet.py wiring.sg --param volts=12 --param amps=0.3')
 rc, o, e = sh(d, 'python3 visualizer.py wiring.sg -o v.svg'); check('appE visualizer.py (signet.py beside it)', rc == 0 and '<svg' in open(d + '/v.svg').read(), o + e)
@@ -234,7 +235,7 @@ if os.path.exists(pp):
 book_dot = q(b[128]['text']) + '\nprint("}")\n'
 for blocks, wiring, args in (((17, 18, 19, 20), 'wiring.sg', ''), ((99, 100, 101), 'cruise.sg', ' --param v0=25')):
     d = folder(*blocks, extra=[('sys2dot.py', book_dot)])
-    rc1, o1, e1 = sh(d, f'python3 signet.py {wiring}{args} --connections | python3 sys2dot.py')
+    rc1, o1, e1 = sh(d, f'python3 signet.py {wiring}{args} --connections | python3 sys2dot.py', env=UTF8)
     rc2, o2, e2 = sh(d, f'python3 signet.py {wiring}{args} --graph')
     check(f'0.1.7.5 --graph on {wiring} matches sys2dot.py', rc1 == 0 and rc2 == 0 and o1 == o2 and o2.startswith('digraph'), o2 + e1 + e2)
     if shutil.which('dot'):
@@ -290,12 +291,91 @@ if os.name != 'nt':
         return out.decode(errors='replace')
     o = tty_repl(80)
     check('0.1.7.9 banner: amber logotype, documentation link, version and date; amber prompt', '\x1b[38;2;255;176;0m   _____' in o
-          and '     ddesai76.github.io/signet/documentation/' in o and f'Version {ver} (' in o
+          and '     signet-lang.org/documentation' in o and f'Version {ver} (' in o
           and '\x1b[1m\x1b[38;2;255;176;0msignet>' in o and '\r\n2\r\n' in o, o)
     o = tty_repl(70)
     check('0.1.7.9 banner: one line in a narrow terminal', f'Signet {ver} (' in o and '_____' not in o, o)
     o = tty_repl(120, '-q')
     check('0.1.7.9 -q: no banner', 'Documentation' not in o and f'Signet {ver}' not in o and 'signet>' in o, o)
+
+# ======== 26.b.0.1.8 additions: not in the book ========
+# Run-time type checks: each input against its port, by declared type, else by value (a num that is real fits float)
+TM = ('# signet: in float::x, in vector::int::v, in series::time::s, in hypercomplex::h = 0, in raw, out float::y\n'
+      'from signet import signals\nsignals.y = signals.x\n')
+TMK = ('# signet: out series::f, out series::t\nfrom signet import signals\n'
+       'signals.f = signals.series([1.0], domain="frequency", start=0.0, step=1.0)\n'
+       'signals.t = signals.series([1.0], domain="time", start=0.0, step=1.0)\n')
+TW = ["run(mk)", "let num::a = 2.5", "let w = [1.5, 2]", "connect(a, m.x)", "connect([1, 2], m.v)", "connect(mk.t!, m.s)",
+      "connect((1, 2, 3, 4), m.h)", "connect('anything', m.raw)", "run(m)", "echo(m.y!)"]
+def typed_run(changes, *args):
+    w = list(TW)
+    for k, text in changes.items():
+        w[k - 1] = text
+    d = folder(extra=[('m.py', TM), ('mk.py', TMK), ('w.sg', '\n'.join(w) + '\n')])
+    return sh(d, 'python3 signet.py w.sg ' + ' '.join(args))
+rc, o, e = typed_run({}); check('0.1.8 inputs that fit their ports run (num 2.5 into float, int vector, time series, quaternion, untyped)', rc == 0 and 'line 10: m.y! = 2.5' in o, o + e)
+for changes, args, msg in (({2: 'let num::a = 1 + 2i'}, (), 'line 9: m.x takes float, got complex (from line 2: a)'),
+                           ({6: 'connect(mk.f!, m.s)'}, (), 'line 9: m.s takes series::time, got series::frequency::float (from mk.f!)'),
+                           ({5: 'connect(w, m.v)'}, (), 'line 9: m.v takes vector::int, got vector::float'),
+                           ({4: 'connect($x, m.x)'}, ('--param', 'x=abc'), 'line 9: m.x takes float, got text (from $x)')):
+    rc, o, e = typed_run(changes, *args); check(f'0.1.8 stops before the run: {msg}', rc != 0 and msg in e and 'm.y!' not in o, o + e)
+
+# --toolchains
+rc, o, e = sh(folder(), 'python3 signet.py --toolchains')
+langs = [l.split()[0] for l in o.splitlines() if l.strip()]
+check('0.1.8 --toolchains lists the module languages; Python with its version', rc == 0 and langs[:2] == ['Python', 'Julia'] and len(langs) == 9
+      and re.match(r'Python +3\.\d+', o), o + e)
+
+# ======== 26.b.0.1.8.3 additions: not in the book (the hooks sgc uses) ========
+# FolderHost's module table: a listed module runs from its argv, checked against the listed ports, stamped with its file
+DRIVE = ('import os, sys, time, signet\n'
+         'impl = os.path.join("impl", "m.py")\n'
+         'host = signet.FolderHost({}, modules={"m": {"argv": [sys.executable, impl], "file": impl,\n'
+         '                                            "ports": signet.read_ports(open(impl).read())}})\n'
+         'code = open(sys.argv[1]).read()\n'
+         'errs = signet.check_wiring(code, host.module_ports, os.path.isfile)\n'
+         'if errs: sys.exit("\\n".join(errs))\n'
+         'seq = signet.Sequence(code, None, host, now=time.monotonic())\n'
+         'st = seq.step(time.monotonic())\n'
+         'while st.state == "waiting":\n'
+         '    time.sleep(0.05); st = seq.step(time.monotonic())\n'
+         'print(st.state, st.reason)\n')
+IMPL = '# signet: in float::x, out float::y\nfrom signet import signals\nsignals.y = signals.x * 2\n'
+d = folder(extra=[('drive.py', DRIVE), ('ok.sg', 'connect(2.5, m.x)\nrun(m)\necho(m.y!)\n'),
+                  ('port.sg', 'connect(2.5, m.nope)\nrun(m)\n'), ('type.sg', "let a = 'x'\nconnect(a, m.x)\nrun(m)\n")])
+os.mkdir(d + '/impl'); open(d + '/impl/m.py', 'w').write(IMPL)
+rc, o, e = sh(d, f'"{sys.executable}" drive.py ok.sg')
+check('0.1.8.3 FolderHost modules: a listed module runs from its argv (not in the folder)', rc == 0 and 'm.y! = 5.0' in o and o.strip().endswith('finished'), o + e)
+rc, o, e = sh(d, 'python3 signet.py --lineage m.y!')
+check('0.1.8.3 FolderHost modules: the run is stamped with the listed file', rc == 0 and 'stamp ok' in o and 'm.py' in o, o + e)
+rc, o, e = sh(d, f'"{sys.executable}" drive.py port.sg')
+check('0.1.8.3 FolderHost modules: wiring is checked against the listed ports', rc != 0 and 'm has no input nope' in o + e, o + e)
+rc, o, e = sh(d, f'"{sys.executable}" drive.py type.sg')
+check('0.1.8.3 FolderHost modules: inputs are type-checked against the listed ports', 'm.x takes float, got text' in o + e, o + e)
+
+# build_module(portable=True): the compiler's runtime linked in (Linux)
+if sys.platform.startswith('linux') and shutil.which('ldd'):
+    for lab, idx, lib in (('multiply.cpp', 92, 'libstdc++'), ('multiply.f90', 96, 'libgfortran')):
+        if not shutil.which('g++' if lab.endswith('cpp') else 'gfortran'):
+            continue
+        d = folder(idx)
+        rc, o, e = sh(d, f'"{sys.executable}" -c "import signet; print(signet.build_module(\'{lab}\', portable=True)[0])"')
+        exe = o.strip().splitlines()[-1] if o.strip() else ''
+        dyn = subprocess.run(['ldd', exe], capture_output=True, text=True).stdout if exe else ''
+        check(f'0.1.8.3 build_module portable: {lab} without {lib} or libgcc_s', rc == 0 and '.portable-' in exe and lib not in dyn and 'libgcc_s' not in dyn, o + e + dyn)
+
+# The Julia helper as a package (julia/Signet), for PackageCompiler
+d = folder()
+rc, o, e = sh(d, 'python3 signet.py --export-helpers include')
+proj = os.path.join(d, 'include', 'julia', 'Signet')
+same = rc == 0 and open(os.path.join(proj, 'src', 'Signet.jl')).read() == open(os.path.join(d, 'include', 'Signet.jl')).read()
+check('0.1.8.3 --export-helpers writes julia/Signet (Project.toml, src/Signet.jl as Signet.jl)', same and 'name = "Signet"' in open(os.path.join(proj, 'Project.toml')).read(), o + e)
+if shutil.which('julia'):
+    rc, o, e = sh(d, 'julia -e "using Pkg; Pkg.activate(mktempdir(); io=devnull); Pkg.develop(path=ARGS[1]; io=devnull); using Signet; print(pathof(Signet))" '
+                  + '"' + proj.replace('\\', '/') + '"', timeout=900)
+    check('0.1.8.3 julia/Signet loads as a package (Pkg.develop; using Signet)', rc == 0 and 'Signet.jl' in o, o + e)
+else:
+    results.append(('0.1.8.3 julia/Signet loads as a package', None, 'julia not installed')); print('SKIP 0.1.8.3 julia/Signet loads as a package (julia not installed)')
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

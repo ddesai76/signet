@@ -43,8 +43,19 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 VERSION = "26.b.0.1.8.3"
-UPDATED = "2026-11-28"
+UPDATED = "2026-11-29"
 API = 2                       # the interface Starfire uses; raised when it changes
+
+# The REPL's banner. Lettering: FIGlet "slant" font (Glenn Chappell)
+_LOGO = (
+    r"   _____ _                  __ ",
+    r"  / ___/(_)___ _____  ___  / /_",
+    r"  \__ \/ / __ `/ __ \/ _ \/ __/",
+    r" ___/ / / /_/ / / / /  __/ /_  ",
+    r"/____/_/\__, /_/ /_/\___/\__/  ",
+    r"       /____/                  ",
+)
+_DOCS = "signet-lang.org/documentation"
 
 _PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
@@ -9914,8 +9925,18 @@ put name v ty = do
 
 _HELPER_FILES = lambda: {os.path.join("signet", "__init__.py"): _PY_HELPER, "Signet.jl": _JL_HELPER, "signet.hpp": _CPP_HELPER,
                          "signet.rs": _RS_HELPER, "signet.ads": _ADS_HELPER, "signet.adb": _ADB_HELPER, "signet.f90": _F90_HELPER,
-                         "signet.sh": _SH_HELPER, "signet.h": _C_HELPER, "signet.a68": _A68_HELPER, "Signet.hs": _HS_HELPER}
+                         "signet.sh": _SH_HELPER, "signet.h": _C_HELPER, "signet.a68": _A68_HELPER, "Signet.hs": _HS_HELPER,
+                         os.path.join("julia", "Signet", "Project.toml"): _JL_PROJECT,
+                         os.path.join("julia", "Signet", "src", "Signet.jl"): _JL_HELPER}
 _HELPER_DIR = None
+# Signet.jl as a package, for PackageCompiler (sgc). Under julia/, as Signet/ would clash with signet/ where case is ignored.
+_JL_PROJECT = """name = "Signet"
+uuid = "26e56b8c-bbc2-4e3a-98da-d492c4b93a7d"
+version = "0.1.8"
+
+[deps]
+JSON3 = "0f8b85d8-7281-11e9-16c2-39a750bddbf1"
+"""
 
 
 def _cache_base() -> str:
@@ -10040,10 +10061,15 @@ def _support_lib(lang: str, cc: str, helpers: str) -> str:
     return d
 
 
-def build_module(path: str, log=None) -> list:
+_PORTABLE = {"c": ["-static-libgcc"], "cpp": ["-static-libstdc++", "-static-libgcc"],
+             "fortran": ["-static-libgfortran", "-static-libquadmath", "-static-libgcc"], "ada": ["-bargs", "-static", "-largs", "-static-libgcc"]}
+
+
+def build_module(path: str, log=None, portable=False) -> list:
     """argv that runs a module given as a source file (see SOURCE_TYPES), building it first if needed.
     Raises LookupError if the compiler isn't installed and RuntimeError with the compiler's messages if the
-    build fails. `log(text)` is told when a build starts."""
+    build fails. `log(text)` is told when a build starts. portable links the language's runtime in (for sgc;
+    not on macOS), so the program runs where that compiler isn't installed."""
     name = os.path.basename(path)
     stem, ext = os.path.splitext(name)
     lang = SOURCE_TYPES.get(ext.lower())
@@ -10058,7 +10084,8 @@ def build_module(path: str, log=None) -> list:
     path = os.path.abspath(path)
     srcdir = os.path.dirname(path)
     h = hashlib.sha256()
-    for part in (lang, os.path.basename(helpers), _tool_id(cc)):
+    extra = _PORTABLE.get(lang, []) if portable and sys.platform != "darwin" else []
+    for part in (lang, os.path.basename(helpers), _tool_id(cc), " ".join(extra)):
         h.update(part.encode() + b"\0")
     with open(path, "rb") as f:
         h.update(f.read())
@@ -10067,7 +10094,8 @@ def build_module(path: str, log=None) -> list:
             st = os.stat(os.path.join(srcdir, n))
             h.update(f"{n} {st.st_size} {st.st_mtime_ns}".encode())
     base = _cache_base()
-    out = os.path.join(base, "bin", f"{stem}-{h.hexdigest()[:16]}{_EXE}")
+    tag = stem + (".portable" if extra else "")       # its own name, so the two builds don't clear each other
+    out = os.path.join(base, "bin", f"{tag}-{h.hexdigest()[:16]}{_EXE}")
     if os.access(out, os.X_OK):
         return [out]
     os.makedirs(os.path.join(base, "bin"), exist_ok=True)
@@ -10091,12 +10119,12 @@ def build_module(path: str, log=None) -> list:
             cmd = [cc, "-O1", "-v0", "-i" + helpers, "-i" + srcdir, "-outputdir", tmp, path, "-o", exe]
         else:
             cmd = [cc, "-O2", "-ffree-line-length-none", "-I", lib, "-J", tmp, path, os.path.join(lib, "signet.o"), "-o", exe]
-        _build(cmd, tmp, f"building {name}")
+        _build(cmd + extra, tmp, f"building {name}")
         os.replace(exe, out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for n in os.listdir(os.path.dirname(out)):    # the older builds of this module
-        if re.fullmatch(re.escape(stem) + r"-[0-9a-f]{16}" + re.escape(_EXE), n) and n != os.path.basename(out):
+        if re.fullmatch(re.escape(tag) + r"-[0-9a-f]{16}" + re.escape(_EXE), n) and n != os.path.basename(out):
             try:
                 os.remove(os.path.join(os.path.dirname(out), n))
             except OSError:
@@ -10110,12 +10138,37 @@ _INTERPRETERS = {".py": "python3", ".sh": "bash", ".jl": "julia", ".a68": "a68g"
 
 def _interpreter(interp: str):
     """The interpreter's path, or None. On Windows, Python is this Python (from source) or python/py on PATH,
-    not the Microsoft Store's python3 stub."""
+    not the Microsoft Store's python3 stub. A venv (pipx) or a binary looks on PATH: the venv lacks the user's packages."""
     if interp != "python3" or os.name != "nt":
         return shutil.which(interp)
-    if "__compiled__" not in globals():
+    own = "__compiled__" not in globals() and sys.prefix == sys.base_prefix
+    if own:
         return sys.executable
-    return next((p for p in map(shutil.which, ("python", "py", "python3")) if p and "WindowsApps" not in p), None)
+    found = next((p for p in map(shutil.which, ("python", "py", "python3")) if p and "WindowsApps" not in p), None)
+    return found or (sys.executable if "__compiled__" not in globals() else None)
+
+
+_LANGS = (("Python", ".py"), ("Julia", ".jl"), ("C", "c"), ("C++", "cpp"), ("Rust", "rust"), ("Ada", "ada"),
+          ("Fortran", "fortran"), ("Haskell", "haskell"), ("ALGOL 68", ".a68"))
+
+
+def toolchains() -> list:
+    """(language, tool path or "", version or "") for each module language Signet runs or builds."""
+    out = []
+    for lang, key in _LANGS:
+        path = _interpreter(_INTERPRETERS[key]) if key in _INTERPRETERS else next(
+            (w for w in map(shutil.which, _COMPILERS[key]) if w), None)
+        ver = ""
+        if path:
+            try:
+                p = subprocess.run([path, "--version"], capture_output=True, text=True, errors="replace",
+                                   stdin=subprocess.DEVNULL, timeout=60)
+                m = re.search(r"\d+(?:\.\d+)+", p.stdout + p.stderr)
+                ver = m.group() if m else ""
+            except (OSError, subprocess.SubprocessError):
+                pass
+        out.append((lang, path or "", ver))
+    return out
 
 
 def a68_source(path: str) -> str:
@@ -10339,6 +10392,14 @@ def with_defaults(ports, inputs: dict) -> dict:
     return out
 
 
+def _input_fits(want, got, value) -> bool:
+    """A connected value against its port's type: its declared type nests in the port's, or the value itself fits."""
+    if _fits(got, want) and not {want[0], got[0]} & {"series", "stream", "range"}:   # _fits takes these by kind alone
+        return True
+    file = isinstance(value, str) and got[0] not in _TYPE_WORDS
+    return type_ok(want, _SV(value, "::".join(got), file=file))
+
+
 def contract_errors(module: str, ports, inputs=None, written=None) -> list:
     """Run-time checks against a module's declared ports: before a run (inputs), after it (written .sig names)."""
     if not ports:
@@ -10347,10 +10408,13 @@ def contract_errors(module: str, ports, inputs=None, written=None) -> list:
     if inputs is not None:
         missing = sorted(set(ports["in"]) - set(inputs) - set(ports.get("default", {})))
         extra = sorted(set(inputs) - set(ports["in"]))
-        for port, v in sorted(inputs.items()):       # a vector is never a range, nor a range a vector
+        for port, v in sorted(inputs.items()):       # by declared type, else by value: a num that is real fits float
             want, got = ports["in"].get(port) or [], str(v.get("type") or "").split("::")
-            if want and got[0] and ("vector" in (want[0], got[0]) or "range" in (want[0], got[0])) and not _fits(got, want):
-                errs.append(f"{module}.{port} takes {'::'.join(want)}, got {'::'.join(got)}" + _KIND_HINT.get(want[0], ""))
+            if want and got[0] and not _input_fits(want, got, v.get("value")):
+                src = re.sub(r"\.sig$", "!", v.get("source") or "")
+                src = f" (from {src})" if src.startswith(("line ", "$")) or src.endswith("!") else ""
+                errs.append(f"{module}.{port} takes {'::'.join(want)}, got {'::'.join(got)}{src}"
+                            + (_KIND_HINT.get(want[0], "") if want[0] != got[0] else ""))
         if missing:
             errs.append(f"{module} needs input{'s' * (len(missing) > 1)} {', '.join(missing)}: nothing is connected")
         if extra:
@@ -10369,11 +10433,14 @@ def contract_errors(module: str, ports, inputs=None, written=None) -> list:
 
 class FolderHost:
     """A plain folder as Signet's world: every stamped .sig in it is live, any other file by name;
-    parameters from --param; run(module) starts <module>.py/.jl/.sh or an executable <module> here."""
+    parameters from --param; run(module) starts <module>.py/.jl/.sh or an executable <module> here.
+    modules, {stem: {"argv": [...], "ports": {...}, "file": path}}, runs a listed module from its argv instead,
+    checked against those ports and stamped with that file (a module in Signet: "file" alone). For sgc."""
 
-    def __init__(self, params=None, timeout=3600):
+    def __init__(self, params=None, timeout=3600, modules=None):
         self.params = {k.lower(): v for k, v in (params or {}).items()}
         self.timeout = timeout
+        self.modules = dict(modules or {})
         self.states = {}
         self.going = {}          # module -> a run started in the background because it writes a stream
         self.errors = {}
@@ -10501,6 +10568,8 @@ class FolderHost:
 
     def module_ports(self, module):
         """None if there is no module of this name here, else its declared ports ({} if it declares none)."""
+        if module in self.modules:
+            return self.modules[module].get("ports") or {}
         hits = self._hits(module)
         return None if not hits else self._file_ports(hits[0]) if len(hits) == 1 else {}
 
@@ -10510,21 +10579,29 @@ class FolderHost:
             raise RuntimeError("; ".join(errs))
 
     def _run(self, module, inputs):
-        hits = self._hits(module)
-        if len(hits) != 1:
-            raise LookupError(f"no module {module} here" if not hits else f"{module} matches {', '.join(hits)}; keep one")
-        name = hits[0]
-        try:
-            ports = self._file_ports(name)
-        except ValueError as e:
-            raise RuntimeError(str(e))
+        entry = self.modules.get(module)
+        if entry is None:
+            hits = self._hits(module)
+            if len(hits) != 1:
+                raise LookupError(f"no module {module} here" if not hits else f"{module} matches {', '.join(hits)}; keep one")
+            name = hits[0]
+            try:
+                ports = self._file_ports(name)
+            except ValueError as e:
+                raise RuntimeError(str(e))
+        else:
+            name, ports = entry.get("file") or module, entry.get("ports") or {}
         inputs = with_defaults(ports, inputs)
         self._contract(module, ports, inputs=inputs)
-        if name.endswith(SIGNET_TYPES):
+        if name.endswith(SIGNET_TYPES) and not (entry or {}).get("argv"):
             return self._run_signet(module, name, inputs, ports)
         argv = [os.path.join(".", name)]
         interp = _INTERPRETERS.get(os.path.splitext(name)[1])
-        if os.path.splitext(name)[1].lower() in SOURCE_TYPES:
+        if entry is not None:
+            argv, interp = list(entry.get("argv") or []), None
+            if not argv:
+                raise LookupError(f"{module}: its entry has no argv and isn't a Signet file")
+        elif os.path.splitext(name)[1].lower() in SOURCE_TYPES:
             argv = build_module(name, lambda t: print("signet: " + t, file=sys.stderr, flush=True))
         elif interp:
             found = _interpreter(interp)
@@ -10615,9 +10692,6 @@ def _repl_help() -> str:
             "  :quit    leave (or Ctrl-D)")
 
 
-_LOGO = (r"   _____ _                  __ ", r"  / ___/(_)___ _____  ___  / /_", r"  \__ \/ / __ `/ __ \/ _ \/ __/",
-         r" ___/ / / /_/ / / / /  __/ /_  ", r"/____/_/\__, /_/ /_/\___/\__/  ", r"       /____/                  ")
-_DOCS = "ddesai76.github.io/signet/documentation/"
 
 
 def _banner(amber: str) -> str:
@@ -10626,7 +10700,7 @@ def _banner(amber: str) -> str:
     info = (_DOCS, "Type :help for help, Ctrl-D to leave.", "", f"Version {VERSION} ({UPDATED})", host, "")
     off = "\033[0m" if amber else ""
     if shutil.get_terminal_size().columns > len(_LOGO[0]) + 5 + max(map(len, info)):
-        return "\n".join(f"{amber}{a}{off}     {b}".rstrip() for a, b in zip(_LOGO, info)) + "\n"
+        return "\n" + "\n".join(f"{amber}{a}{off}     {b}".rstrip() for a, b in zip(_LOGO, info)) + "\n"
     return f"Signet {VERSION} ({UPDATED}) on {host}\nType :help for help, Ctrl-D to leave."
 
 
@@ -10765,11 +10839,16 @@ def main(argv=None) -> int:
     ap.add_argument("--connections", action="store_true", help="print the file's connect()s as JSON, without running it, and stop")
     ap.add_argument("--graph", action="store_true", help="print the system as a Graphviz graph, without running it, and stop")
     ap.add_argument("-q", "--quiet", action="store_true", help="start the REPL without its banner")
-    ap.add_argument("--version", action="version", version=f"signet {VERSION} (API {API})")
+    ap.add_argument("--toolchains", action="store_true", help="list the module languages this machine can run or build, and stop")
+    ap.add_argument("--version", action="version", version=f"signet {VERSION} ({UPDATED})")
     a = ap.parse_args(argv)
     if os.name == "nt":                # a pipe would otherwise be the ANSI code page
         for f in (sys.stdout, sys.stderr):
             f.reconfigure(encoding="utf-8")
+    if a.toolchains:
+        for lang, path, ver in toolchains():
+            print(f"{lang:<9} {ver or ('?' if path else '-'):<10} {path or 'not found'}")
+        return 0
     if a.export_helpers:
         for p in export_helpers(a.export_helpers):
             print(p)

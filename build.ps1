@@ -1,14 +1,15 @@
-# build.ps1:      BUILD A SIGNET 26 BINARY WITH NUITKA (WINDOWS, --standalone, or -OneFile)
+# build.ps1:      BUILD A SIGNET 26 BINARY WITH NUITKA (WINDOWS, --standalone, or -OneFile), AND ITS INSTALLER
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-17
-# VERSION:        26.b.0.1.7
+# UPDATED:        2026-11-29
+# VERSION:        26.b.0.1.8.3
 #
 # Needs Python 3 and nuitka (python -m pip install nuitka); Nuitka downloads MinGW64 if no C compiler is found.
 # Output: dist\signet-<version>-windows-<arch>.zip, holding signet\signet.exe and its libraries
 # (-OneFile: signet-<version>-windows-<arch>-onefile.zip, holding signet\signet.exe alone). Linux: build.sh.
-# Run: powershell -ExecutionPolicy Bypass -File build.ps1 [-OneFile]
+# -Installer also makes dist\signet-<version>-windows-x86_64-setup.exe from signet.iss (needs Inno Setup's iscc).
+# Run: powershell -ExecutionPolicy Bypass -File build.ps1 [-OneFile | -Installer]
 
-param([switch]$OneFile)
+param([switch]$OneFile, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -17,6 +18,7 @@ function Need($ok, $msg) { if (-not $ok) { Write-Error "build.ps1: $msg"; exit 1
 $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $py) { $py = (Get-Command py -ErrorAction SilentlyContinue).Source }
 Need $py 'python not found'
+Need (-not ($OneFile -and $Installer)) 'the installer is made from the standalone build: drop -OneFile'
 & $py -m nuitka --version *> $null
 Need ($LASTEXITCODE -eq 0) 'nuitka not found (python -m pip install nuitka)'
 
@@ -60,3 +62,14 @@ try {
 
 Compress-Archive -Force -Path "dist\$name" -DestinationPath "dist\$name.zip"
 Write-Output "built dist\$name.zip"
+
+if ($Installer) {
+    $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+    if (-not $iscc) { $iscc = (Get-ChildItem "${env:ProgramFiles}\Inno Setup*\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1).FullName }
+    Need $iscc 'iscc not found (install Inno Setup: choco install innosetup)'
+    $num = $version                                   # 26.b.0.1.N.M is 26.0.(N*10+M).0, as on PyPI
+    if ($version -match '^(\d+)\.b\.0\.1\.(\d+)(?:\.(\d))?$') { $num = "$($Matches[1]).0.$([int]$Matches[2] * 10 + [int]$Matches[3]).0" }
+    & $iscc /Qp "/DVersion=$version" "/DNumVersion=$num" "/DSource=$((Resolve-Path "dist\$name\signet").Path)" "/O$((Resolve-Path dist).Path)" signet.iss
+    Need ($LASTEXITCODE -eq 0) 'iscc failed'
+    Write-Output "built dist\signet-$version-windows-x86_64-setup.exe"
+}

@@ -2,8 +2,8 @@
 
 # visualizer.py:  SIGNET SYSTEM DIAGRAMS AS SVG 
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-16
-# VERSION:        26.b.0.1.6
+# UPDATED:        2026-11-29
+# VERSION:        26.b.0.1.8.4
 #
 
 """
@@ -279,6 +279,8 @@ def main():
     ap.add_argument("--large", action="store_true", help="bigger text, for print")
     ap.add_argument("--label", action="append", default=[], metavar="MODULE=TEXT", help="a box's title")
     a = ap.parse_args()
+    if os.name == "nt":                # a pipe would otherwise be the ANSI code page, which has no →
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         g = graph(a.script)
     except (OSError, ValueError) as e:
