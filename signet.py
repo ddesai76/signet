@@ -3,7 +3,7 @@
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-11-29
-# VERSION:        26.b.0.1.8.3
+# VERSION:        26.b.0.1.8.4
 #
 
 """
@@ -42,7 +42,7 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.8.3"
+VERSION = "26.b.0.1.8.4"
 UPDATED = "2026-11-29"
 API = 2                       # the interface Starfire uses; raised when it changes
 
