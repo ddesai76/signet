@@ -207,9 +207,9 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tbody>
 </table>
 <h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6)</h3>
-<p>A module's <strong><em>celerity</em></strong> is the relationship between time and its values: the reciprocal of its sample time, much as the speed of light relates space and time in the real universe. It is in Hz, or per unit of a series' domain when that isn't time.</p>
-<pre><code class="language-signet">celerity(1000)                        # 1000 samples a second
-celerity(logger, 10)                  # logger takes 10
+<p>A module's <strong><em>celerity</em></strong> is what the speed of light is to the real universe. The speed of light is the exchange rate between time and space: it fixes how much distance a second of time corresponds to, and how fast a cause can reach its effect, but says nothing about how finely space or time is measured. Celerity is the same kind of constant for a module: the exchange rate between its steps and its domain, in steps per unit of domain. That is the reciprocal of its sample time, in Hz, or per unit of a series' domain when that isn't time. Like the speed of light, it never changes how densely anything is sampled: a series keeps its own <code>x</code> values.</p>
+<pre><code class="language-signet">celerity(1000)                        # System clock: 1000 steps a second
+celerity(logger, 10)                  # logger's clock: 10 steps a second
 connect(sensor.volts!, logger.v)
 run(logger)
 </code></pre>
@@ -239,7 +239,8 @@ run(logger)
 </tr>
 </tbody>
 </table>
-<p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0. A system without one runs exactly as before, and <code>celerity</code> can still be used as a name (<code>let celerity = 3</code>). Changing a module's celerity is like applying <code>warp</code> to every series in it: allowed, but poor style unless there is a single data flow to speed up or slow down. Without a <code>window</code>, an input may be any length.</p>
+<p>Every module runs at the system's celerity unless it sets its own. Changing a module's celerity is like applying <code>warp</code> to every domain axis in it: each series' axis stretches or shrinks by the ratio of the two celerities, and the values stay as they are. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down. <code>sync</code>, coming in 26.b.0.1.8.8, will set a Signal to the speed of its destination, warping its domain axis by the same ratio.</p>
+<p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0, and <code>celerity</code> can still be used as a name (<code>let celerity = 3</code>). In 26.b.0.1.8.6, celerity is declared and checked but doesn't yet change a run. Without a <code>window</code>, an input may be any length.</p>
 <h3 id="quaternions-elseif-and-base">Quaternions, <code>elseif</code> and <code>base</code> (26.b.0.1.7)</h3>
 <table>
 <thead>
