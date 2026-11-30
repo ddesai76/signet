@@ -2,7 +2,7 @@
 
 **Signet 26** (26.b.0.1.8.6) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
-Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), a test design suite where each test point can run a module. It also runs on its own, as wiring code in any folder of modules.
+Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), a test design suite where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
 For further details, see *The Signet Programming Language* (Daniel Desai, 2026). 
 
@@ -12,10 +12,11 @@ For further details, see *The Signet Programming Language* (Daniel Desai, 2026).
 |---|---|
 | `signet.py` | The reference implementation: the evaluator, CLI and embedded module helpers |
 | `build.sh` | Builds the standalone `signet` binary from `signet.py` on Linux (`--onefile` for a single file) |
-| `build.ps1` | The same on Windows: `signet.exe` (`-OneFile` for a single file) |
+| `build.ps1` | The same on Windows: `signet.exe` (`-OneFile` for a single file; `-Installer` for the installer) |
+| `signet.iss` | The Windows installer (Inno Setup), built by `build.ps1 -Installer` |
 | `pyproject.toml` | The PyPI package, `signet-lang` |
-| `.github/workflows/regress.yml` | Runs `signet-tests/regress.py` on Linux and Windows, from source, the pipx install and both binaries |
-| `.github/workflows/release.yml` | Publishes a tagged release to PyPI once the regression passes |
+| `.github/workflows/regress.yml` | Runs `signet-tests/regress.py` on Linux, Windows and macOS, from source and the pipx install, and on the Linux and Windows binaries |
+| `.github/workflows/release.yml` | Publishes a tagged release to PyPI once the regression passes on all three |
 | `visualizer.py` | Draws a system as SVG, in the style of Starfire's System view |
 | `signet-tests/` | The regression suite: every example in the book, and every case added since |
 
@@ -32,7 +33,7 @@ On Linux, `#!/usr/bin/env signet` as a program's first line lets `chmod +x hello
 
 `signet.py` needs only Python 3.8 or later and its standard library, so it also runs without installing: put `signet.py`, or the standalone `signet` binary, in the working folder. To build the binary, run `./build.sh` on Linux, or `powershell -ExecutionPolicy Bypass -File build.ps1` on Windows (needs `python -m pip install nuitka`).
 
-Windows support is experimental: `signet.py` runs, but parts of the regression suite still fail there. Fixes are planned for 26.b.0.1.8.
+Signet runs on Linux, Windows and macOS, and every release passes the regression suite on all three. On Windows, `build.ps1 -Installer` builds an installer (needs Inno Setup), and a Python module runs with the Python on `PATH`.
 
 ## Hello, Signal
 
@@ -133,6 +134,41 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
 
+### What's new in 26.b.0.1.8.6
+
+Since 26.b.0.1.7:
+
+| Feature | What it does |
+|---|---|
+| `signet` with no file | The REPL: Signet a line at a time; a bare expression prints its value. `-q` leaves out the banner |
+| `--graph` | Prints the system as a Graphviz graph, without running it |
+| `--toolchains` | Lists the module languages this machine can run or build, with versions |
+| Run-time type checks | Each connected value is checked against its port's type before the module runs (see Modules) |
+| Windows and macOS | Supported, with a Windows installer (`build.ps1 -Installer`); a Python module runs with the Python on `PATH` |
+| `--version` | Prints the release date too: `signet 26.b.0.1.8.6 (2026-11-29)` |
+| `celerity(1000)` | Sets the system's celerity, in Hz; `celerity(gain, 50)` sets one module's (see Celerity and window) |
+| `celerity 100`, `window 4096` | In a module's `signet:` line: its own celerity, and the most samples a vector or series input may hold |
+
+### Celerity and window (26.b.0.1.8.6)
+
+A module's ***celerity*** is the relationship between time and its values: the reciprocal of its sample time, much as the speed of light relates space and time in the real universe. It is in Hz, or per unit of a series' domain when that isn't time.
+
+```
+celerity(1000)                        # 1000 samples a second
+celerity(logger, 10)                  # logger takes 10
+connect(sensor.volts!, logger.v)
+run(logger)
+```
+
+| Syntax | Definition |
+|---|---|
+| `celerity(n)` | The system's celerity. A module without one of its own runs at it |
+| `celerity(module, n)` | One module's celerity, in place of the one it declares |
+| `celerity n` in a `signet:` line | The celerity a module declares for itself: `# signet: celerity 100, in float::x, out float::y` |
+| `window n` in a `signet:` line | The most samples a vector or series input may hold. A longer one stops the run: `logger.v holds at most 1024 samples, got 2000` |
+
+Each `celerity(...)` is set once, at the top level of the wiring, with a number above 0. A system without one runs exactly as before, and `celerity` can still be used as a name (`let celerity = 3`). Changing a module's celerity is like applying `warp` to every series in it: allowed, but poor style unless there is a single data flow to speed up or slow down. Without a `window`, an input may be any length.
+
 ### Quick reference: what's new in 26.b.0.1.7
 
 | Syntax | Definition |
@@ -167,6 +203,16 @@ signals.watts = signals.volts * signals.amps   # Writes multiply.watts.sig
 
 `run(multiply)` finds `multiply.<ext>` in the working folder. There can be only one module per name: if `multiply.py` and `multiply.sg` are both present, Signet reports `multiply matches multiply.py, multiply.sg`.
 
+Before a module runs, Signet checks each connected value against its port's type and stops the run if one doesn't fit: `line 9: multiply.volts takes float, got text (from $volts)`. Numbers nest as `hex` ⊂ `int` ⊂ `real` ⊂ `num`, and the value counts, so a `num` that is real fits a `float::` port and a complex one doesn't. `hypercomplex` takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.
+
+The same line can also declare the module's celerity and window:
+
+```python
+# signet: celerity 100, window 1024, in vector::float::v, out float::total
+from signet import signals
+signals.total = sum(signals.v)
+```
+
 | Language | Extension | How it runs |
 |---|---|---|
 | Signet | `.sg` | Natively |
@@ -184,6 +230,8 @@ Signet compiles a module the first time it runs, and again only when its source 
 ```sh
 sudo apt install gcc g++ gnat gfortran rustc ghc
 ```
+
+`signet --toolchains` lists the module languages this machine can run or build, with each tool's version and path.
 
 A Haskell module, `multiply.hs`:
 
@@ -249,7 +297,7 @@ v.write(t, x)
 
 ```
 signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
-       [--export-helpers DIR] [--connections] [--graph] [--version]
+       [--export-helpers DIR] [--connections] [--graph] [--toolchains] [-q] [--version]
 ```
 
 | Flag | Does |
@@ -260,7 +308,11 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--export-helpers DIR` | Writes the module helpers into `DIR` |
 | `--connections` | Prints the file's `connect()`s as JSON, without running it |
 | `--graph` | Prints the system as a Graphviz graph, without running it |
-| `--version` | Prints the version |
+| `--toolchains` | Lists the module languages this machine can run or build, with versions |
+| `-q`, `--quiet` | Starts the REPL without its banner |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.8.6 (2026-11-29)` |
+
+With no file, `signet` starts the REPL.
 
 **Exit codes:** `0` means the file ran to the end, `1` means an error (the message names the line), and `2` means the code reached `break`.
 
@@ -279,6 +331,21 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
 ```
 
 Problems are reported in the chain as `edited after it was stamped`, `replaced by a later run`, `missing`, `module … (changed since)` or `file … (changed since)`.
+
+### The REPL
+
+`signet` with no file reads Signet a line at a time, in the current folder, so it can `connect()` and `run()` the modules there. A bare expression prints its value; `echo()` prints as it does in a file:
+
+```
+$ signet -q
+signet> let v = [1, 2, 3]
+signet> sum(v) * 2
+12
+signet> echo(v)
+line 3: v = [1, 2, 3]
+```
+
+Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits 1 if any entry failed.
 
 ## Visualizing a system
 
