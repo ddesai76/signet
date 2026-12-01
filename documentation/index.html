@@ -15,14 +15,14 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.8.6</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.8.8</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
-<li class="l3"><a href="#whats-new">What's new in 26.b.0.1.8.6</a></li>
+<li class="l3"><a href="#whats-new">What's new in 26.b.0.1.8.8</a></li>
 <li class="l3"><a href="#celerity-and-window">Celerity and window</a></li>
 <li class="l3"><a href="#quaternions-elseif-and-base">Quaternions, elseif and base</a></li>
 <li class="l2"><a href="#modules">Modules</a></li>
@@ -38,10 +38,10 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation · 26.b.0.1.8.6</p>
+<p>Documentation · 26.b.0.1.8.8</p>
 </header>
 
-<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.8.6) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.8.8) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
 <p><span class="sn">Signet</span> was initially developed for <a href="https://github.com/ddesai76/starfire">Starfire</a>, a test design suite where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.</p>
 <p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The <span class="sn">Signet</span> Programming Language</em></a> (Daniel Desai, 2026). </p>
 <h2 id="contents">Contents</h2>
@@ -160,9 +160,9 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </code></pre>
 <p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
-<p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>.</p>
+<p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
-<h3 id="whats-new">What's new in 26.b.0.1.8.6</h3>
+<h3 id="whats-new">What's new in 26.b.0.1.8.8</h3>
 <p>Since 26.b.0.1.7:</p>
 <table>
 <thead>
@@ -194,7 +194,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the release date too: <code>signet 26.b.0.1.8.6 (2026-11-29)</code></td>
+<td>Prints the release date too: <code>signet 26.b.0.1.8.8 (2026-12-01)</code></td>
 </tr>
 <tr>
 <td><code>celerity(1000)</code></td>
@@ -204,12 +204,34 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <td><code>celerity 100</code>, <code>window 4096</code></td>
 <td>In a module's <code>signet:</code> line: its own celerity, and the most samples a vector or series input may hold</td>
 </tr>
+<tr>
+<td><code>celerity(module, n)</code> takes effect</td>
+<td>The series the module writes have their domain axis warped by the ratio of the two celerities</td>
+</tr>
+<tr>
+<td><code>sync(s!)</code></td>
+<td>On the line before a <code>connect</code> or <code>route</code> of <code>s!</code>: warps its domain axis to its destination's celerity</td>
+</tr>
+<tr>
+<td>Celerity warning</td>
+<td>A series connected between modules of different celerities without <code>sync</code> prints a warning naming the line; the run goes on</td>
+</tr>
+<tr>
+<td><code>melt(series)</code></td>
+<td>Writes a series at once as an ended stream Signal, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code></td>
+</tr>
+<tr>
+<td><code>signet.AST</code></td>
+<td>The version of the shape of <code>parse_signals()</code>'s nodes, beside <code>signet.API</code> (for Skeira)</td>
+</tr>
 </tbody>
 </table>
-<h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6)</h3>
+<h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6, 26.b.0.1.8.8)</h3>
 <p>A module's <strong><em>celerity</em></strong> is what the speed of light is to the real universe. The speed of light is the exchange rate between time and space: it fixes how much distance a second of time corresponds to, and how fast a cause can reach its effect, but says nothing about how finely space or time is measured. Celerity is the same kind of constant for a module: the exchange rate between its steps and its domain, in steps per unit of domain. That is the reciprocal of its sample time, in Hz, or per unit of a series' domain when that isn't time. Like the speed of light, it never changes how densely anything is sampled: a series keeps its own <code>x</code> values.</p>
 <pre><code class="language-signet">celerity(1000)                        # System clock: 1000 steps a second
 celerity(logger, 10)                  # logger's clock: 10 steps a second
+run(sensor)
+sync(sensor.volts!)                   # to logger's celerity
 connect(sensor.volts!, logger.v)
 run(logger)
 </code></pre>
@@ -230,6 +252,10 @@ run(logger)
 <td>One module's celerity, in place of the one it declares</td>
 </tr>
 <tr>
+<td><code>sync(module.port!)</code></td>
+<td>On its own line just before the <code>connect</code> or <code>route</code> of that Signal: warps the Signal's domain axis to its destination's celerity</td>
+</tr>
+<tr>
 <td><code>celerity n</code> in a <code>signet:</code> line</td>
 <td>The celerity a module declares for itself: <code># signet: celerity 100, in float::x, out float::y</code></td>
 </tr>
@@ -239,8 +265,10 @@ run(logger)
 </tr>
 </tbody>
 </table>
-<p>Every module runs at the system's celerity unless it sets its own. Changing a module's celerity is like applying <code>warp</code> to every domain axis in it: each series' axis stretches or shrinks by the ratio of the two celerities, and the values stay as they are. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down. <code>sync</code>, coming in 26.b.0.1.8.8, will set a Signal to the speed of its destination, warping its domain axis by the same ratio.</p>
-<p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0, and <code>celerity</code> can still be used as a name (<code>let celerity = 3</code>). In 26.b.0.1.8.6, celerity is declared and checked but doesn't yet change a run. Without a <code>window</code>, an input may be any length.</p>
+<p>Every module runs at the system's celerity unless it sets its own. Changing a module's celerity with <code>celerity(module, n)</code> is like applying <code>warp</code> to every domain axis in it: each series it writes has its axis multiplied by the ratio of the celerity it would have had to the new one, and the values stay as they are. A module that declares <code>celerity 100</code> and is set to 50 writes a series twice as long in its domain. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down.</p>
+<p><code>sync</code> sets a Signal to the speed of its destination: its domain axis is multiplied by the source module's celerity over the destination's, and its values stay as they are. Both modules need a celerity, and the Signal must be a series. A series connected between modules of different celerities without <code>sync</code> still goes as written, with a warning: <code>signet: line 4: warning: sensor.volts! goes from sensor (1000) to logger (10) without sync</code>.</p>
+<p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0, and <code>celerity</code> and <code>sync</code> can still be used as names (<code>let celerity = 3</code>). Streams aren't warped. Without a <code>window</code>, an input may be any length.</p>
+<p><code>melt(series)</code> is the reverse of <code>freeze</code>: it writes a real or complex series at once as an ended, stamped stream Signal (its last 1,024 samples) and gives the stream, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code>.</p>
 <h3 id="quaternions-elseif-and-base">Quaternions, <code>elseif</code> and <code>base</code> (26.b.0.1.7)</h3>
 <table>
 <thead>
@@ -503,7 +531,7 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.8.6 (2026-11-29)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.8.8 (2026-12-01)</code></td>
 </tr>
 </tbody>
 </table>
@@ -527,7 +555,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.8.6 (2026-11-29)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.8.8 (2026-12-01)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -537,7 +565,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.8.6 (2026-11-29) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.8.8 (2026-12-01) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="visualizing-a-system">Visualizing a system</h2>
 <p>In the system's working folder:</p>
@@ -557,7 +585,7 @@ python3 visualizer.py wiring.sg -o diagram.svg --theme light --large --label car
 // Signet colours as in Starfire's Signals box (static/test.html: sigHtml, sigTokens)
 const SIG_COMMANDS = new Set(("let where connect if then else elseif end break multiplex demultiplex echo output run when within by finish delay " +
   "escape for next index route exit merge interchange belongs befits comment complete failed broken running column function subprocess return " +
-  "map warp unity listen Re Im abs arg conj power root text2num num2text ex ab ad lineage celerity").split(" "));
+  "map warp unity listen Re Im abs arg conj power root text2num num2text ex ab ad lineage celerity sync melt").split(" "));
 const SIG_FILE = /\.(sig|csv|txt|tsv|json|png|jpe?g|gif)$|!$/;
 const SIG_AFFIX = /(\.(?:sta|lta|lle))(?=[.!:]|$)/g;
 const SIG_TOKEN = new RegExp([
