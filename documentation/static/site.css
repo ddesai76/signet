@@ -120,6 +120,7 @@ pre:hover .copy,.copy:focus{opacity:1}
 pre{background:var(--s-panel);color:var(--s-nw);border:1px solid var(--s-stroke);border-radius:6px;padding:10px 12px;overflow:auto;font:13px/1.55 var(--s-mono);margin:0}
 .sg-c{color:var(--s-dim)}.sg-k{color:var(--s-pu)}.sg-t{color:var(--s-ind)}.sg-v{color:var(--s-ebl)}.sg-g{color:var(--s-magenta)}.sg-f{color:var(--s-gar)}.sg-n{color:var(--s-amb)}.sg-s{color:var(--s-nvg)}
 .out{color:var(--s-dim)}
+pre.nvis{background:#0B0A0C;color:#39FF14;border-color:#39FF14}  /* Starfire's NVIS theme: one ink */
 .sf .mod-py{color:var(--s-amb)}.sf .mod-jl{color:var(--s-bl)}.sf .mod-sg{color:var(--s-pu)}.sf .mod-bin{color:var(--s-nvg)}.sf .mod-sh{color:var(--s-nw)}
 .sf .mod-a68{color:var(--s-ind)}.sf .mod-src{color:var(--s-magenta)}
 .sy-canvas svg.sy-small{width:100%;max-width:558px;min-width:0}
@@ -177,6 +178,16 @@ pre{background:var(--s-panel);color:var(--s-nw);border:1px solid var(--s-stroke)
 .sy-legend i.box{height:10px;width:16px;border:1.5px solid rgb(0 119 200 / .55);border-radius:3px;margin-left:3px;margin-right:11px}
 .sy-legend i.box.ok{border-color:var(--s-ebl)}
 .sy-legend i.box.failed{border-color:var(--s-rd)}
+.sy-link.sel .sy-line{stroke-width:3.5}
+.sy-value{border:1px solid var(--s-stroke);background:var(--s-panel);padding:10px;margin-top:12px;font-size:12px}
+.sy-value-head{color:var(--s-ebl);margin-bottom:6px}
+.sy-value-head .hint{color:var(--s-dim);font-size:12px}
+.sy-value pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:6px 0 0;padding:0;border:0;background:none}
+.sy-value .rp-plot{overflow:visible;display:block;width:72%;border:1px solid var(--s-stroke);background:var(--s-bg);font-family:var(--s-mono)}
+.sy-value .rp-plot line{stroke:var(--s-dim)}
+.sy-value .rp-plot polyline{fill:none;stroke:var(--s-nvg);stroke-width:2}
+.sy-value .rp-plot circle{fill:var(--s-nvg)}
+.sy-value .rp-plot text{font-size:10px;fill:var(--s-nw)}
 .sy-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}
 .sy-table th,.sy-table td{border:1px solid var(--s-stroke);padding:4px 6px;text-align:left;overflow-wrap:anywhere}
 .sy-table th{color:var(--s-dim);font-weight:400}
