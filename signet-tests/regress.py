@@ -500,11 +500,11 @@ check('0.1.9 julia/Signet depends on JSON (JSON.jl)', rc == 0 and 'JSON = "682c0
 if shutil.which('julia'):
     d = folder(86, extra=[('w.sg', 'celerity(30)\nconnect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\necho(multiply.watts!)\n'),
                           ('c.jl', '# signet: out float::c\nusing Signet: signals\nimport Signet\nsignals.c = Signet.celerity()\n'),
-                          ('c.sg', 'celerity(30)\nrun(c)\necho(c.c!)\n')])
+                          ('cj.sg', 'celerity(30)\nrun(c)\necho(c.c!)\n')])
     for lib in ('JSON', 'JSON3'):
         rc, o, e = sh(d, 'python3 signet.py w.sg', env={**os.environ, 'SIGNET_JULIA_JSON': lib})
         check(f'0.1.9 Julia helper with {lib}: multiply.jl -> 6.0', rc == 0 and 'multiply.watts! = 6' in o, o + e)
-    rc, o, e = sh(d, 'python3 signet.py c.sg')
+    rc, o, e = sh(d, 'python3 signet.py cj.sg')
     check('0.1.9 Signet.celerity() in Julia', rc == 0 and 'c.c! = 30' in o, o + e)
 else:
     results.append(('0.1.9 Julia helper with JSON and JSON3', None, 'julia not installed')); print('SKIP 0.1.9 Julia helper with JSON and JSON3 (julia not installed)')
