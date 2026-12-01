@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-29
-# VERSION:        0.1.8.6
+# UPDATED:        2026-12-01
+# VERSION:        0.1.9
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -333,7 +333,7 @@ langs = [l.split()[0] for l in o.splitlines() if l.strip()]
 check('0.1.8 --toolchains lists the module languages; Python with its version', rc == 0 and langs[:2] == ['Python', 'Julia'] and len(langs) == 9
       and re.match(r'Python +3\.\d+', o), o + e)
 
-# ======== 26.b.0.1.8.3 additions: not in the book (the hooks sgc uses) ========
+# ======== 26.b.0.1.8.3 additions: not in the book (the hooks Skeira uses) ========
 # FolderHost's module table: a listed module runs from its argv, checked against the listed ports, stamped with its file
 DRIVE = ('import os, sys, time, signet\n'
          'impl = os.path.join("impl", "m.py")\n'
@@ -384,7 +384,7 @@ if shutil.which('julia'):
 else:
     results.append(('0.1.8.3 julia/Signet loads as a package', None, 'julia not installed')); print('SKIP 0.1.8.3 julia/Signet loads as a package (julia not installed)')
 
-# ======== 26.b.0.1.8.6 additions: not in the book (celerity and window, for sgc) ========
+# ======== 26.b.0.1.8.6 additions: not in the book (celerity and window, for Skeira) ========
 TIME = ('import os, sys, json, signet\n'
         'ports = lambda m: signet.read_ports(open(m + ".py").read()) if os.path.exists(m + ".py") else None\n'
         'print(json.dumps(signet.timing(open(sys.argv[1]).read(), ports), sort_keys=True))\n')
@@ -395,11 +395,11 @@ d = folder(extra=[('time.py', TIME), ('fast.py', FAST), ('slow.py', '# signet: i
                   ('big.sg', 'connect([1.0, 2.0, 3.0, 4.0], fast.v)\nrun(fast)\n'),
                   ('name.sg', 'let celerity = 3\necho(celerity)\n')])
 rc, o, e = sh(d, f'"{sys.executable}" time.py t.sg')
-check('0.1.8.6 timing(): the System\'s celerity, a module\'s own, one set in the wiring',
-      rc == 0 and json.loads(o) == {'modules': {'fast': 100.0, 'slow': 50.0}, 'system': 1000.0}, o + e)
+check('0.1.8.6 timing(): the System\'s celerity, a module\'s own, one set in the wiring (0.1.9: and its warp)',
+      rc == 0 and json.loads(o) == {'modules': {'fast': 100.0, 'slow': 50.0}, 'system': 1000.0, 'warp': {'slow': 20.0}}, o + e)
 rc, o, e = sh(d, f'"{sys.executable}" time.py u.sg')
 check('0.1.8.6 timing(): without celerity(...), a module without one is untimed',
-      rc == 0 and json.loads(o) == {'modules': {'fast': 100.0, 'slow': None}, 'system': None}, o + e)
+      rc == 0 and json.loads(o) == {'modules': {'fast': 100.0, 'slow': None}, 'system': None, 'warp': {}}, o + e)
 rc, o, e = sh(d, 'python3 signet.py t.sg')
 check('0.1.8.6 a System with celerity runs as before', rc == 0 and 'slow.y! = 3.0' in o, o + e)
 rc, o, e = sh(d, f'"{sys.executable}" -c "import signet; print(signet.read_ports(open(\'fast.py\').read()))"')
@@ -419,6 +419,95 @@ for head, msg in (('celerity 0', 'celerity takes a number above 0'), ('window 1.
                   ('window 4, window 8', 'window is declared twice')):
     rc, o, e = sh(d, f'"{sys.executable}" -c "import signet; signet.read_ports(\'# signet: {head}, out float::y\')"')
     check(f'0.1.8.6 read_ports refuses: {msg}', rc != 0 and msg in e, o + e)
+
+# ======== 26.b.0.1.9 additions: not in the book (signet.AST, for Skeira) ========
+rc, o, e = sh(d, f'"{sys.executable}" -c "import signet; print(signet.API, signet.AST)"')
+check('0.1.9 signet.AST is 1 (API stays 2)', rc == 0 and o.split() == ['2', '1'], o + e)
+
+# ======== 26.b.0.1.9 additions: not in the book (melt, sync, and celerity taking effect) ========
+SENSOR = ('# signet: celerity 100, out series::volts\nimport json\n'
+          'json.dump({"value": {"domain": "time", "start": 0.0, "step": 0.01, "values": [1.0, 2.0, 3.0]}}, open("sensor.volts.sig", "w"))\n')
+LOGGER = '# signet: celerity 50, in series::v, out float::step\nfrom signet import signals\nsignals.step = signals.v.step\n'
+d = folder(extra=[('sensor.py', SENSOR), ('logger.py', LOGGER),
+                  ('s.sg', 'run(sensor)\nsync(sensor.volts!)\nconnect(sensor.volts!, logger.v)\nrun(logger)\necho(logger.step!)\n'),
+                  ('w.sg', 'run(sensor)\nconnect(sensor.volts!, logger.v)\nrun(logger)\necho(logger.step!)\n'),
+                  ('o.sg', 'celerity(sensor, 50)\nrun(sensor)\nconnect(sensor.volts!, logger.v)\nrun(logger)\necho(logger.step!)\n'),
+                  ('long.py', '# signet: out series::y\nimport json\njson.dump({"value": {"domain": "time", "start": 0.0, "step": 1.0, "values": [1.0] * 1500}}, open("long.y.sig", "w"))\n'),
+                  ('m.sg', 'run(sensor)\nlet s = melt(sensor.volts!)\necho($sample(s), @sample(s), freeze(s))\n'),
+                  ('big.sg', 'run(long)\nlet s = melt(long.y!)\necho(@sample(s), length(freeze(s)))\n')])
+rc, o, e = sh(d, 'python3 signet.py s.sg')
+check('0.1.9 sync warps the domain axis by the ratio of celerities', rc == 0 and 'logger.step! = 0.02' in o and 'warning' not in e, o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+check('0.1.9 different celerities without sync: a warning naming the line, values as written',
+      rc == 0 and 'logger.step! = 0.01' in o and 'line 2: warning: sensor.volts! goes from sensor (100) to logger (50) without sync' in e, o + e)
+rc, o, e = sh(d, 'python3 signet.py o.sg')
+check('0.1.9 celerity(module, n) warps what the module writes', rc == 0 and 'logger.step! = 0.02' in o and 'warning' not in e
+      and json.load(open(d + '/sensor.volts.sig'))['value']['step'] == 0.02, o + e)
+rc, o, e = sh(d, 'python3 signet.py m.sg')
+check('0.1.9 melt: a series as an ended stream, for sample and freeze',
+      rc == 0 and '= 3.0, 0.02, {"domain": "time", "x": [0.0, 0.01, 0.02], "values": [1.0, 2.0, 3.0]}' in o.replace('0.010', '0.01'), o + e)
+melted = [n for n in os.listdir(d) if n.startswith('melt.')]
+rc2, o2, e2 = sh(d, f'"{sys.executable}" -c "import signet; v = signet.read_sig(\'{melted[0] if melted else "none"}\'); print(v[\'type\'], v[\'value\'][\'ended\'])"')
+check('0.1.9 melt writes a stamped stream Signal', rc2 == 0 and o2.split() == ['stream::time::float', 'True'], o2 + e2)
+rc, o, e = sh(d, 'python3 signet.py big.sg')
+check('0.1.9 melt keeps the last 1,024 samples', rc == 0 and o.strip().endswith('= 1499.0, 1024'), o + e)
+for code, msg in (('sync(sensor.volts!)\nrun(logger)', 'line 1: sync(sensor.volts!) must come just before a connect or route of sensor.volts!'),
+                  ('sync(3)', "line 1: sync takes a module's Signal"),
+                  ('let x = melt(1, 2)', 'line 1: melt takes one series, got 2')):
+    open(os.path.join(d, 'bad.sg'), 'w').write(code + '\n')
+    rc, o, e = sh(d, 'python3 signet.py bad.sg --check')
+    check(f'0.1.9 stops: {msg}', rc != 0 and msg in o + e, o + e)
+for code, msg in (('let x = melt(3)', 'line 1: melt needs a real or complex series, got int'),
+                  ('run(long)\nsync(long.y!)\nconnect(long.y!, logger.v)', 'line 3: sync: long has no celerity')):
+    open(os.path.join(d, 'bad.sg'), 'w').write(code + '\n')
+    rc, o, e = sh(d, 'python3 signet.py bad.sg')
+    check(f'0.1.9 stops: {msg}', rc != 0 and msg in o + e, o + e)
+
+# ======== 26.b.0.1.9 additions, continued: not in the book (SIGNET_CELERITY, JSON.jl, and hooks for Skeira) ========
+CEL = '# signet: out float::c\nimport signet\nfrom signet import signals\nsignals.c = signet.celerity() or -1.0\n'
+d = folder(extra=[('a.py', CEL), ('own.py', CEL.replace('out float::c', 'celerity 25, out float::c')),
+                  ('n.sg', 'run(a)\necho(a.c!)\n'),
+                  ('y.sg', 'celerity(1000)\ncelerity(a, 50)\nrun(a)\nrun(own)\necho(a.c!, own.c!)\n'),
+                  ('z.sg', 'celerity(1000)\nrun(own)\nrun(a)\necho(a.c!, own.c!)\n')])
+rc, o, e = sh(d, 'python3 signet.py n.sg')
+check('0.1.9 SIGNET_CELERITY: unset when nothing sets a celerity (signet.celerity() is None)', rc == 0 and 'a.c! = -1.0' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py y.sg')
+check('0.1.9 SIGNET_CELERITY: celerity(module, n), else the module\'s own', rc == 0 and 'a.c!, own.c! = 50.0, 25.0' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py z.sg')
+check('0.1.9 SIGNET_CELERITY: the System\'s for a module without one', rc == 0 and 'a.c!, own.c! = 1000.0, 25.0' in o, o + e)
+if shutil.which('g++'):
+    open(os.path.join(d, 'b.cpp'), 'w').write('// signet: out float::c\n#include <signet.hpp>\nint main() { signet::out("c", signet::celerity()); }\n')
+    open(os.path.join(d, 'cx.sg'), 'w').write('celerity(40)\nrun(b)\necho(b.c!)\n')
+    rc, o, e = sh(d, 'python3 signet.py cx.sg')
+    check('0.1.9 signet::celerity() in C++', rc == 0 and 'b.c! = 40' in o, o + e)
+d = folder(extra=[('sensor.py', SENSOR), ('logger.py', LOGGER),
+                  ('s.sg', 'run(sensor)\nsync(sensor.volts!)\nconnect(sensor.volts!, logger.v)\nrun(logger)\n'),
+                  ('w.sg', 'run(sensor)\nconnect(sensor.volts!, logger.v)\nrun(logger)\n')])
+rc, o, e = sh(d, 'python3 signet.py s.sg --connections')
+rows = json.loads(o) if rc == 0 else []
+check('0.1.9 connections(): "sync" is true for a synced connect', rows and rows[0]['sync'] is True, o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg --connections')
+rows = json.loads(o) if rc == 0 else []
+check('0.1.9 connections(): "sync" is false otherwise', rows and rows[0]['sync'] is False, o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg --check')
+check('0.1.9 --check gives the celerity warning on stderr and is still ok',
+      rc == 0 and o.strip() == 'w.sg: ok' and 'line 2: warning: sensor.volts! goes from sensor (100) to logger (50) without sync' in e, o + e)
+rc, o, e = sh(d, 'python3 signet.py s.sg --check')
+check('0.1.9 --check: no warning with sync', rc == 0 and o.strip() == 's.sg: ok' and 'warning' not in e, o + e)
+rc, o, e = sh(d, 'python3 signet.py --export-helpers include')
+check('0.1.9 julia/Signet depends on JSON (JSON.jl)', rc == 0 and 'JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"'
+      in open(os.path.join(d, 'include', 'julia', 'Signet', 'Project.toml')).read(), o + e)
+if shutil.which('julia'):
+    d = folder(86, extra=[('w.sg', 'celerity(30)\nconnect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\necho(multiply.watts!)\n'),
+                          ('c.jl', '# signet: out float::c\nusing Signet: signals\nimport Signet\nsignals.c = Signet.celerity()\n'),
+                          ('c.sg', 'celerity(30)\nrun(c)\necho(c.c!)\n')])
+    for lib in ('JSON', 'JSON3'):
+        rc, o, e = sh(d, 'python3 signet.py w.sg', env={**os.environ, 'SIGNET_JULIA_JSON': lib})
+        check(f'0.1.9 Julia helper with {lib}: multiply.jl -> 6.0', rc == 0 and 'multiply.watts! = 6' in o, o + e)
+    rc, o, e = sh(d, 'python3 signet.py c.sg')
+    check('0.1.9 Signet.celerity() in Julia', rc == 0 and 'c.c! = 30' in o, o + e)
+else:
+    results.append(('0.1.9 Julia helper with JSON and JSON3', None, 'julia not installed')); print('SKIP 0.1.9 Julia helper with JSON and JSON3 (julia not installed)')
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

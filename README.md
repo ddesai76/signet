@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.8.6) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
@@ -130,13 +130,13 @@ Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `compl
 
 Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex` (`.sta`), ablative `ab` (`.lta`) or adessive `ad` (`.lle`).
 
-Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`.
+Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`; `melt(series)` writes a series as an ended stream.
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
 
-### What's new in 26.b.0.1.8.6
+### What's new in 26.b.0.1.9
 
-Since 26.b.0.1.7:
+Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):
 
 | Feature | What it does |
 |---|---|
@@ -145,9 +145,18 @@ Since 26.b.0.1.7:
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | Run-time type checks | Each connected value is checked against its port's type before the module runs (see [Modules](#modules)) |
 | Windows and macOS | Supported, with a Windows installer (`build.ps1 -Installer`); a Python module runs with the Python on `PATH` |
-| `--version` | Prints the release date too: `signet 26.b.0.1.8.6 (2026-11-29)` |
+| `--version` | Prints the release date too: `signet 26.b.0.1.9 (2026-12-01)` |
 | `celerity(1000)` | Sets the system's celerity, in Hz; `celerity(gain, 50)` sets one module's (see [Celerity and window](#celerity-and-window)) |
 | `celerity 100`, `window 4096` | In a module's `signet:` line: its own celerity, and the most samples a vector or series input may hold |
+| `celerity(module, n)` takes effect | The series the module writes have their domain axis warped by the ratio of the two celerities |
+| `sync(s!)` | On the line before a `connect` or `route` of `s!`: warps its domain axis to its destination's celerity |
+| Celerity warning | A series connected between modules of different celerities without `sync` prints a warning naming the line; the run goes on |
+| `melt(series)` | Writes a series at once as an ended stream Signal, for a `stream::` input, `sample` or `freeze` |
+| `signet.AST` | The version of the shape of `parse_signals()`'s nodes, beside `signet.API` (for Skeira) |
+| `SIGNET_CELERITY` | Each module run gets its celerity (its own, set in the wiring, or the system's); unset when there is none. Read it with `signet.celerity()` (Python), `Signet.celerity()` (Julia), `signet::celerity()` (C++) or `signet_celerity()` (C) |
+| Julia helper on JSON.jl | `using Signet` reads and writes Signals with JSON.jl, or with JSON3 where only it is installed |
+| `--check` warnings | `--check` also prints the celerity warnings, on stderr; the file is still ok |
+| `timing()`, `connections()`, `celerity_warnings()` | `timing()` gives each overridden module's warp factor; `connections()` marks a synced connect with `"sync": true`; `celerity_warnings()` lists the warnings without running (for Skeira) |
 
 ### Celerity and window
 
@@ -156,6 +165,8 @@ A module's ***celerity*** is what the speed of light is to the real universe. Th
 ```
 celerity(1000)                        # System clock: 1000 steps a second
 celerity(logger, 10)                  # logger's clock: 10 steps a second
+run(sensor)
+sync(sensor.volts!)                   # to logger's celerity
 connect(sensor.volts!, logger.v)
 run(logger)
 ```
@@ -164,12 +175,19 @@ run(logger)
 |---|---|
 | `celerity(n)` | The system's celerity. A module without one of its own runs at it |
 | `celerity(module, n)` | One module's celerity, in place of the one it declares |
+| `sync(module.port!)` | On its own line just before the `connect` or `route` of that Signal: warps the Signal's domain axis to its destination's celerity |
 | `celerity n` in a `signet:` line | The celerity a module declares for itself: `# signet: celerity 100, in float::x, out float::y` |
 | `window n` in a `signet:` line | The most samples a vector or series input may hold. A longer one stops the run: `logger.v holds at most 1024 samples, got 2000` |
 
-Every module runs at the system's celerity unless it sets its own. Changing a module's celerity is like applying `warp` to every domain axis in it: each series' axis stretches or shrinks by the ratio of the two celerities, and the values stay as they are. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down. `sync`, coming in 26.b.0.1.8.8, will set a Signal to the speed of its destination, warping its domain axis by the same ratio.
+Every module runs at the system's celerity unless it sets its own. Changing a module's celerity with `celerity(module, n)` is like applying `warp` to every domain axis in it: each series it writes has its axis multiplied by the ratio of the celerity it would have had to the new one, and the values stay as they are. A module that declares `celerity 100` and is set to 50 writes a series twice as long in its domain. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down.
 
-Each `celerity(...)` is set once, at the top level of the wiring, with a number above 0, and `celerity` can still be used as a name (`let celerity = 3`). In 26.b.0.1.8.6, celerity is declared and checked but doesn't yet change a run. Without a `window`, an input may be any length.
+`sync` sets a Signal to the speed of its destination: its domain axis is multiplied by the source module's celerity over the destination's, and its values stay as they are. Both modules need a celerity, and the Signal must be a series. A series connected between modules of different celerities without `sync` still goes as written, with a warning: `signet: line 4: warning: sensor.volts! goes from sensor (1000) to logger (10) without sync`.
+
+Each `celerity(...)` is set once, at the top level of the wiring, with a number above 0, and `celerity` and `sync` can still be used as names (`let celerity = 3`). Streams aren't warped. Without a `window`, an input may be any length.
+
+`melt(series)` is the reverse of `freeze`: it writes a real or complex series at once as an ended, stamped stream Signal (its last 1,024 samples) and gives the stream, for a `stream::` input, `sample` or `freeze`.
+
+Each module run gets its celerity in `SIGNET_CELERITY`: the one `celerity(module, n)` gives it, else its own, else the system's. Most modules declare none and get the system's; with no celerity anywhere, the variable isn't set. A module that makes samples can space them `1 / celerity` apart. The helpers read it: `signet.celerity()` in Python and `Signet.celerity()` in Julia (`None` or `nothing` when unset), `signet::celerity()` in C++ and `signet_celerity()` in C (0 when unset); other languages read the variable.
 
 ### Quaternions, `elseif` and `base` (26.b.0.1.7)
 
@@ -219,7 +237,7 @@ signals.total = sum(signals.v)
 |---|---|---|
 | Signet | `.sg` | Natively |
 | Python | `.py` | Interpreted (`from signet import signals`) |
-| Julia | `.jl` | Interpreted (`using Signet: signals`; needs JSON3) |
+| Julia | `.jl` | Interpreted (`using Signet: signals`; needs JSON.jl, or JSON3) |
 | ALGOL 68 | `.a68` | Interpreted |
 | C, C++ | `.c`, `.cpp` | Compiled by Signet (C11, C++17) |
 | Rust | `.rs` | Compiled by Signet with `rustc` (no Cargo) |
@@ -248,7 +266,7 @@ main = do
   put "watts" (v * i) ""
 ```
 
-Quaternion ports work in every helper: `Quaternion` in Python, Quaternions.jl's `Quaternion` in Julia (loaded only when a quaternion is used, so other Julia modules still need only JSON3), `signet::Quaternion` in C++, `signet_quaternion` in C, `signet::Quaternion` in Rust, `Signet.Quaternion` in Ada, `type(signet_quaternion)` in Fortran, `SIGNETQUAT` in ALGOL 68 and `Quaternion` in Haskell. A quaternion input reads a real or complex number as a quaternion too, which is how a `hypercomplex` port is read in a compiled language.
+Quaternion ports work in every helper: `Quaternion` in Python, Quaternions.jl's `Quaternion` in Julia (loaded only when a quaternion is used, so other Julia modules still need only JSON.jl, or JSON3), `signet::Quaternion` in C++, `signet_quaternion` in C, `signet::Quaternion` in Rust, `Signet.Quaternion` in Ada, `type(signet_quaternion)` in Fortran, `SIGNETQUAT` in ALGOL 68 and `Quaternion` in Haskell. A quaternion input reads a real or complex number as a quaternion too, which is how a `hypercomplex` port is read in a compiled language.
 
 ### Helpers
 
@@ -312,7 +330,7 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--graph` | Prints the system as a Graphviz graph, without running it |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
-| `--version` | Prints the version and its date: `signet 26.b.0.1.8.6 (2026-11-29)` |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.9 (2026-12-01)` |
 
 With no file, `signet` starts the REPL.
 
@@ -344,7 +362,7 @@ $ signet
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.8.6 (2026-11-29)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9 (2026-12-01)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -355,7 +373,7 @@ signet> echo(v)
 line 3: v = [1, 2, 3]
 ```
 
-In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.8.6 (2026-11-29) on Linux x86_64, Python 3.12.3`.
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9 (2026-12-01) on Linux x86_64, Python 3.12.3`.
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 

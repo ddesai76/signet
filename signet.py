@@ -45,6 +45,7 @@ from datetime import datetime, timezone
 VERSION = "26.b.0.1.8.9"
 UPDATED = "2026-12-01"
 API = 2                       # the interface Starfire uses; raised when it changes
+AST = 1                       # the shape of parse_signals() nodes; raised when it changes
 
 # The REPL's banner. Lettering: FIGlet "slant" font (Glenn Chappell)
 _LOGO = (
@@ -486,6 +487,14 @@ class _LineParser:
             if v[0] != "num" or not v[1] > 0:
                 raise self.err("celerity takes a number above 0, such as celerity(1000) or celerity(gain, 50)")
             node = ("celerity", self.line, mod, v[1])
+        elif self.kw("sync") and self.peek(1) == ("op", "("):         # sync(sensor.volts!), just before its connect or route
+            self.take()
+            self.expect_op("(")
+            kind, text = self.take()
+            if kind not in ("ref", "path") or not re.fullmatch(r"[A-Za-z_]\w*\.[A-Za-z_]\w*\.sig", text):
+                raise self.err("sync takes a module's Signal, such as sync(sensor.volts!)")
+            self.expect_op(")")
+            node = ("sync", self.line, text)
         elif self.callable_name():
             name, depth, j = self.take()[1], 0, self.i
             while j < len(self.t):
@@ -951,6 +960,11 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
     inside = {"if": "an if", "when": "a when", "for": "a loop", "function": "a function", "subprocess": "a subprocess"}
     opened = {}                        # an elseif's if -> the line of the if that began the chain
     celerity = {}                      # None (the System) or a module -> the line that set it
+    for i, node in enumerate(flat):
+        if node[0] == "sync":
+            nxt = flat[i + 1] if i + 1 < len(flat) else ("",)
+            if not (nxt[0] == "connect" and nxt[2] == ("ref", node[2]) or nxt[0] == "route" and nxt[2] == "exit" and nxt[3] == ("ref", node[2])):
+                errors.append(f"line {node[1]}: sync({node[2][:-4]}!) must come just before a connect or route of {node[2][:-4]}!")
     for node in flat:
         kind, line = node[0], node[1]
         if kind == "if":
@@ -1029,7 +1043,7 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
     scope = {"kind": None, "locals": None, "name": None}
     banned = {"connect": "connect", "route": "route", "run": "run", "when": "when", "finish": "finish", "delay": "delay",
               "escape": "escape", "echo": "echo", "break": "break", "setindex": "index", "output": "output", "lineage": "lineage",
-              "callstmt": "a subprocess call"}
+              "callstmt": "a subprocess call", "sync": "sync"}
     unpure = {"ref": "signals and files", "pref": "signals and files", "param": "parameters", "pparam": "parameters",
               "column": "files", "state": "run states", "autorun": "AUTORUN", "listen": "answers"}
     def define(nd):
@@ -1189,9 +1203,9 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
             return check(e[1], line)
         if e[0] == "sample" and len(e) != 3:
             errors.append(f"line {line}: {e[1]}sample takes one stream, got {len(e) - 2}")
-        if e[0] == "call" and e[1] == "freeze":
+        if e[0] == "call" and e[1] in ("freeze", "melt"):
             if len(e) != 3:
-                errors.append(f"line {line}: freeze takes one stream, got {len(e) - 2}")
+                errors.append(f"line {line}: {e[1]} takes one {'stream' if e[1] == 'freeze' else 'series'}, got {len(e) - 2}")
             if scope["kind"] == "function":
                 errors.append(f"line {line}: {_NO_STREAMS}")
             for a in e[2:]:
@@ -2411,11 +2425,11 @@ _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}
 _MATH.update({n: 1 for n in _TRIG})
 _MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross") else 3 if n in ("base", "ang2quat") else 1) for n in _DISPATCH})
 _NO_STREAMS = "a function can't read streams: sample or freeze the stream first and pass in the value"
-_FUTURE = ("melt",)             # built-ins reserved for a future version
+_FUTURE = ()                    # built-ins reserved for a future version
 _LISTEN = {"input": ": listen(...) asks for a value",     # the old name, before a port could be called input
            **{n: ": reserved for a future version" for n in _FUTURE}}
 _FNARGS = {"map": 1, "warp": 2}      # built-in calls and how many function arguments they start with
-_BUILTINS = ("map", "warp", "unity", "Re", "Im", "im", "listen", "abs", "arg", "conj", "power", "root", "sample", "freeze") \
+_BUILTINS = ("map", "warp", "unity", "Re", "Im", "im", "listen", "abs", "arg", "conj", "power", "root", "sample", "freeze", "melt") \
     + _TRIG + tuple(_DISPATCH) + _FUTURE
 
 
@@ -2734,6 +2748,26 @@ def _freeze(arg, line: int, ctx) -> _SV:
     return _SV({"domain": domain, "x": x, "values": vals}, f"series::{domain}::{k}", f"line {line}: freeze")
 
 
+def _melt(s: _SV, line: int, ctx) -> _SV:
+    """melt(series): the series written at once as an ended, stamped stream (its last STREAM_WINDOW samples)."""
+    parts = _series_parts(s.value) if not s.file else None
+    if not parts or parts[1] == "quaternion":
+        raise SignalError(line, f"melt needs a real or complex series, got {_show_type(s)}")
+    v, n = s.value, len(_series_x(s.value))
+    keep = slice(max(0, n - STREAM_WINDOW), n)
+    vals = {k: list(c[keep]) for k, c in v["values"].items()} if isinstance(v["values"], dict) else list(v["values"][keep])
+    obj = {"value": {"domain": parts[0], "x": _series_x(v)[keep], "values": vals, "window": STREAM_WINDOW, "count": n, "ended": True},
+           "type": f"stream::{parts[0]}::{parts[1]}", "origin": f"line {line}: melt"}
+    obj = _denan(obj)
+    obj["hash"] = _sig_hash(obj)
+    folder, path = getattr(ctx["host"], "folder", ""), f"melt.{obj['hash'][:12]}.sig"
+    path = os.path.join(folder, path) if folder else path
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    _replace(path + ".tmp", path)
+    return _SV({"stream": [path]}, obj["type"], f"line {line}: melt")
+
+
 _END_LOCK = threading.Lock()
 
 
@@ -2920,6 +2954,8 @@ def _eval(e, line: int, ctx) -> _SV:
         return _map(_fn_name(e[2]), [_eval(a, line, ctx) for a in e[3:]], line, ctx)
     if kind == "call" and e[1] == "freeze":
         return _freeze(e[2], line, ctx)
+    if kind == "call" and e[1] == "melt":
+        return _melt(_eval(e[2], line, ctx), line, ctx)
     if kind == "call" and e[1] == "warp":
         return _warp(_fn_name(e[2]), _fn_name(e[3]), _eval(e[4], line, ctx), line, ctx)
     if kind == "call":
@@ -3258,6 +3294,16 @@ def _elements(sv: _SV, line: int):
     return None
 
 
+def _scale_axis(v: dict, k: float) -> dict:
+    """A series with its domain axis multiplied by k (celerity: sync and celerity(module, n)); values unchanged."""
+    new = dict(v)
+    if "x" in v:
+        new["x"] = [x * k for x in v["x"]]
+    else:
+        new["start"], new["step"] = v["start"] * k, v["step"] * k
+    return new
+
+
 def _series_x(v: dict) -> list:
     if "x" in v:
         return list(v["x"])
@@ -3549,6 +3595,7 @@ class _Exec:
         self.ctx = {"host": host, "vars": {}, "lazy": lazy}
         self.ctx["root"] = self.ctx["vars"]
         self.pending, self.lines = {}, {}      # held connections by module or point; the line of each
+        self.root, self._speeds, self._sync, self._warned = [], None, None, set()   # for celerity and sync
 
     def block(self, nodes):
         ctx, seq = self.ctx, self.seq
@@ -3573,11 +3620,15 @@ class _Exec:
                     sv.source = f"line {line}: {nd[2]}"
                 ctx["vars"][nd[2]] = (sv, words)
             elif kind == "connect":
+                synced, self._sync = self._sync, None
                 if self._applies(nd[4]):
-                    sv = _traced(nd[2], line, ctx)
+                    sv = self._speed(line, nd[2], _traced(nd[2], line, ctx), nd[4], synced)
                     self._hold(line, sv, nd[3], nd[4], nd[5], nd[6])
             elif kind == "route":
                 self._route(nd)
+                self._sync = None
+            elif kind == "sync":
+                self._sync = nd[2]
             elif kind in ("function", "subprocess"):
                 _define_fn(nd, ctx)
             elif kind == "return":
@@ -3665,6 +3716,51 @@ class _Exec:
             return mod is not None and mod == self.module
         return not (mod is not None and self.module is not None)
 
+    def _celerity(self, module, declared=False):
+        """A module's celerity: celerity(module, n) here, else its signet: line, else the System's; None if none.
+        With declared, the one it would have without celerity(module, n)."""
+        if self._speeds is None:
+            system, here = None, {}
+            for nd in _walk(self.root):
+                if nd[0] == "celerity":
+                    if nd[2] is None:
+                        system = float(nd[3])
+                    else:
+                        here[nd[2]] = float(nd[3])
+            self._speeds = (system, here, {})
+        system, here, own = self._speeds
+        if module not in own:
+            ports = getattr(self.ctx["host"], "module_ports", None)
+            try:
+                c = (ports(module) or {}).get("celerity") if ports else None
+            except ValueError:
+                c = None
+            own[module] = None if c is None else float(c)
+        base = system if own[module] is None else own[module]
+        return base if declared else here.get(module, base)
+
+    def _speed(self, line, src, sv, dst, synced):
+        """A Signal from one module to another: warped by sync to dst's celerity; a warning if they differ without it."""
+        if dst is None or src[0] != "ref" or not re.fullmatch(r"[A-Za-z_]\w*\.[A-Za-z_]\w*\.sig", src[1]):
+            if synced:
+                raise SignalError(line, "sync needs a module to connect to, not a point")
+            return sv
+        mod = src[1].split(".")[0]
+        cs, cd = self._celerity(mod), self._celerity(dst)
+        if synced:
+            if cs is None or cd is None:
+                raise SignalError(line, f"sync: {mod if cs is None else dst} has no celerity; set one with celerity(...)")
+            if not _series_parts(sv.value):
+                raise SignalError(line, f"sync works on a series, got {_show_type(sv)}")
+            return dataclasses.replace(sv, value=_scale_axis(sv.value, cs / cd), source=f"line {line}: sync of {_bang(src[1])}")
+        if cs is not None and cd is not None and cs != cd and _series_parts(sv.value) and line not in self._warned:
+            self._warned.add(line)
+            text = f"line {line}: warning: {_bang(src[1])} goes from {mod} ({cs:g}) to {dst} ({cd:g}) without sync"
+            if self.seq is not None:
+                self.seq.event("warning", line, text=text)
+            print("signet: " + text, file=sys.stderr)
+        return sv
+
     def _hold(self, line, sv, words, mod, port, point):
         ctx = self.ctx
         if point is not None:
@@ -3701,7 +3797,7 @@ class _Exec:
         for words, mod, port, point in items:
             if self._applies(mod):
                 sv = sv or _traced(src, line, ctx)
-                self._hold(line, sv, words, mod, port, point)
+                self._hold(line, self._speed(line, src, sv, mod, self._sync), words, mod, port, point)
 
     def _for(self, nd):
         _, line, name, a, st, b, body = nd
@@ -3775,6 +3871,13 @@ class _Exec:
             del self.lines[k]
         if not hasattr(host, "run"):
             raise SignalError(line, "this host can't start runs")
+        if isinstance(getattr(host, "warp", None), dict):      # celerity(module, n) warps what the module writes
+            base, now = self._celerity(point, True), self._celerity(point)
+            host.warp.pop(point, None)
+            if base is not None and now is not None and base != now:
+                host.warp[point] = base / now
+        if isinstance(getattr(host, "celerity", None), dict):  # SIGNET_CELERITY
+            host.celerity[point] = self._celerity(point)
         try:
             host.run(point, inputs)
         except (LookupError, RuntimeError) as err:
@@ -3840,6 +3943,7 @@ class Sequence:
         self._wait = ("", None, "", "")
         self._lock = threading.RLock()
         self._exec = _Exec(host, module, self, lazy=True)
+        self._exec.root = self.prog
         self._gen = self._exec.block(self.prog)
 
     def event(self, name, line=None, **fields):
@@ -4037,7 +4141,7 @@ def _pshow(p):
 
 def connections(code: str, points: bool = False) -> list:
     """Every connect() in the code, without running it: [{line, module, port, types, refs, constants, buses,
-    conditional, point, stepped}]. Stepped refs reach the connect only from a later line of its loop, so
+    conditional, point, stepped, sync}]; sync is True when sync(...) comes just before it. Stepped refs reach the connect only from a later line of its loop, so
     from the pass before. Cross-point connects (module "") only with points=True. Raises ValueError."""
     prog = parse_signals(code)
     names, out, subs, ahead = {}, [], {}, set()
@@ -4057,7 +4161,8 @@ def connections(code: str, points: bool = False) -> list:
             elif nd[0] == "for":
                 collect(nd[6])
     def walk(nodes, cond):
-        for nd in nodes:
+        for i, nd in enumerate(nodes):
+            synced = i > 0 and nodes[i - 1][0] == "sync"
             if nd[0] == "subprocess":
                 subs[nd[2]] = nd
             elif nd[0] == "callstmt":
@@ -4081,13 +4186,13 @@ def connections(code: str, points: bool = False) -> list:
                 now = _expr_sources(nd[2], {n: [e for e in es if (n, id(e)) not in ahead] for n, es in names.items()})[0]
                 out.append({"line": nd[1], "module": nd[4] or "", "port": nd[5], "types": nd[3], "refs": refs,
                             "constants": consts, "buses": buses, "conditional": cond, "point": _pshow(nd[6]),
-                            "stepped": [r for r in refs if r not in now]})
+                            "stepped": [r for r in refs if r not in now], "sync": synced})
             elif nd[0] == "route" and nd[2] == "exit":
                 refs, consts, buses = _expr_sources(nd[3], names)
                 for words, mod, port, point in nd[4]:
                     if mod is not None or points:
                         out.append({"line": nd[1], "module": mod or "", "port": port, "types": words, "refs": refs,
-                                    "constants": consts, "buses": buses, "conditional": cond, "point": _pshow(point)})
+                                    "constants": consts, "buses": buses, "conditional": cond, "point": _pshow(point), "sync": synced})
     walk(prog, False)
     return out
 
@@ -4347,10 +4452,14 @@ def write_inputs(path: str, inputs: dict) -> None:
                 os.remove(p)
 
 
-def module_env(env: dict, prefix: str, module: str, inputs_path: str = "") -> dict:
+def module_env(env: dict, prefix: str, module: str, inputs_path: str = "", celerity=None) -> dict:
     """A module's environment: SIGNET_PREFIX, SIGNET_MODULE, SIGNET_SIGNALS_IN (and the STARFIRE_ names
-    for older modules), with the helpers in front of PYTHONPATH and JULIA_LOAD_PATH."""
+    for older modules), SIGNET_CELERITY when it has one, with the helpers in front of PYTHONPATH and JULIA_LOAD_PATH."""
     env = dict(env)
+    if celerity is None:
+        env.pop("SIGNET_CELERITY", None)
+    else:
+        env["SIGNET_CELERITY"] = repr(float(celerity))
     for p in ("SIGNET_", "STARFIRE_"):
         env[p + "PREFIX"], env[p + "MODULE"] = prefix, module
         if inputs_path:
@@ -4435,6 +4544,12 @@ def _env(key):
         if name in os.environ:
             return os.environ[name]
     raise RuntimeError(f"SIGNET_{key} is not set (run from Signet or Starfire)")
+
+
+def celerity():
+    """This run's celerity (SIGNET_CELERITY): steps per unit of domain, or None when nothing sets one."""
+    v = os.environ.get("SIGNET_CELERITY")
+    return float(v) if v else None
 
 
 class Series:
@@ -4862,10 +4977,9 @@ class _Signals:
 signals = _Signals()
 '''
 
-_JL_HELPER = r'''# Signet.jl:  SIGNALS FOR MODULES; needs JSON3, put on JULIA_LOAD_PATH by Signet or Starfire
+_JL_HELPER = r'''# Signet.jl:  SIGNALS FOR MODULES; needs JSON (or JSON3), put on JULIA_LOAD_PATH by Signet or Starfire
 module Signet
 
-using JSON3
 export signals, series, Series, stream, Stream, StreamIn, sample, samples, ended
 
 const PORT = r"^[A-Za-z_][A-Za-z0-9_]*$"
@@ -4873,6 +4987,8 @@ const PORT = r"^[A-Za-z_][A-Za-z0-9_]*$"
 envvar(k) = haskey(ENV, "SIGNET_" * k) ? ENV["SIGNET_" * k] :
             haskey(ENV, "STARFIRE_" * k) ? ENV["STARFIRE_" * k] : error("SIGNET_$k is not set (run from Signet or Starfire)")
 inputs_path() = get(ENV, "SIGNET_SIGNALS_IN", get(ENV, "STARFIRE_SIGNALS_IN", ""))
+# This run's celerity (SIGNET_CELERITY), or nothing when nothing sets one. Signet.celerity()
+celerity() = (v = get(ENV, "SIGNET_CELERITY", ""); isempty(v) ? nothing : parse(Float64, v))
 
 # Values against an axis. x is always the full axis; start/step are nothing for an explicit one.
 struct Series
@@ -4903,9 +5019,24 @@ struct Signals end
 const signals = Signals()
 const INPUTS = Ref{Any}(nothing)
 
-# JSON3 values as plain Julia ones; arrays narrowed where they can be.
-native(v::JSON3.Object) = Dict{String,Any}(String(k) => native(e) for (k, e) in v)
-function native(v::JSON3.Array)
+# JSON.jl, or JSON3 where only it is installed; loaded on first use. SIGNET_JULIA_JSON=JSON3 picks JSON3 (for regress).
+const JSONPKG = Base.PkgId(Base.UUID("682c06a0-de6a-54ab-a142-c8b1cf79cde6"), "JSON")
+const JSON3PKG = Base.PkgId(Base.UUID("0f8b85d8-7281-11e9-16c2-39a750bddbf1"), "JSON3")
+const JSONLIB = Ref{Any}(nothing)
+function jsonlib()
+    if JSONLIB[] === nothing
+        use3 = get(ENV, "SIGNET_JULIA_JSON", "") == "JSON3" || Base.locate_package(JSONPKG) === nothing
+        JSONLIB[] = Base.require(use3 ? JSON3PKG : JSONPKG)
+    end
+    JSONLIB[]
+end
+# Run in the latest world: the JSON package is loaded after this module.
+jsonread(text) = Base.invokelatest(t -> native(nameof(jsonlib()) === :JSON3 ? jsonlib().read(t) : jsonlib().parse(t)), text)
+jsonwrite(v) = Base.invokelatest(x -> nameof(jsonlib()) === :JSON3 ? jsonlib().write(x) : jsonlib().json(x), v)
+
+# Parsed JSON as plain Julia values; arrays narrowed where they can be.
+native(v::AbstractDict) = Dict{String,Any}(String(k) => native(e) for (k, e) in v)
+function native(v::AbstractVector)
     a = Any[native(e) for e in v]
     isempty(a) && return a
     all(e -> e isa Bool, a) && return Bool.(a)
@@ -4917,7 +5048,7 @@ native(v) = v
 
 nan(v) = v === nothing ? NaN : v isa AbstractVector ? map(nan, v) : v
 
-# Quaternions come from Quaternions.jl, loaded the first time one is read or written: a module without them needs only JSON3.
+# Quaternions come from Quaternions.jl, loaded the first time one is read or written: a module without them needs only JSON.
 const QUATERNIONS = Base.PkgId(Base.UUID("94ee1d12-ae83-5a48-8b1c-48b8ff168ae0"), "Quaternions")
 const QPARTS = ("w", "x", "y", "z")
 quaternion(w, x, y, z) = Base.invokelatest(getfield(Base.require(QUATERNIONS), :Quaternion),
@@ -4965,7 +5096,7 @@ end
 
 function readstream(path)
     v = try
-        native(JSON3.read(read(path, String)))["value"]
+        jsonread(read(path, String))["value"]
     catch
         return (Float64[], Any[], 0, false)
     end
@@ -5015,11 +5146,11 @@ end
 
 function Base.getproperty(::Signals, port::Symbol)
     if INPUTS[] === nothing
-        INPUTS[] = isempty(inputs_path()) ? JSON3.read("{}") : JSON3.read(read(inputs_path(), String))
+        INPUTS[] = isempty(inputs_path()) ? Dict{String,Any}() : jsonread(read(inputs_path(), String))
     end
-    haskey(INPUTS[], port) || error("no input $port (see the point's Signet code)")
-    e = INPUTS[][port]
-    invalue(native(e[:value]), string(get(e, :type, "")))
+    haskey(INPUTS[], String(port)) || error("no input $port (see the point's Signet code)")
+    e = INPUTS[][String(port)]
+    invalue(e["value"], string(get(e, "type", "")))
 end
 
 Base.setproperty!(s::Signals, port::Symbol, v) = write(s, String(port), v)
@@ -5121,7 +5252,7 @@ function emit(port, js, type)
     path = isempty(prefix) ? "$(envvar("MODULE")).$port.sig" : "$prefix-$(envvar("MODULE")).$port.sig"
     tmp = path * ".tmp"    # written whole, then renamed: a reader never sees half a file
     open(tmp, "w") do f
-        println(f, JSON3.write(sig))
+        println(f, jsonwrite(sig))
     end
     mv(tmp, path; force=true)
     nothing
@@ -5205,6 +5336,12 @@ using ComplexSeries = SeriesOf<std::complex<double>>;
 using Complex = std::complex<double>;
 struct Quaternion { double w = 0, x = 0, y = 0, z = 0; };      // w + xi + yj + zk
 using QuaternionSeries = SeriesOf<Quaternion>;
+
+// This run's celerity (SIGNET_CELERITY), or 0 when nothing sets one.
+inline double celerity() {
+    const char* v = std::getenv("SIGNET_CELERITY");
+    return v && *v ? std::strtod(v, nullptr) : 0.0;
+}
 
 namespace detail {
 
@@ -8504,6 +8641,12 @@ static inline const char *signet__tok(const char *name, const signet__rec *r, si
 
 static inline double signet__num(const char *t) { return strtod(t, NULL); }   // "nan" reads as NaN
 
+/* This run's celerity (SIGNET_CELERITY), or 0 when nothing sets one. */
+static inline double signet_celerity(void) {
+    const char *v = getenv("SIGNET_CELERITY");
+    return v && *v ? strtod(v, NULL) : 0.0;
+}
+
 static inline char *signet__unescape(const char *t) {
     if (strcmp(t, "\\e") == 0) return signet__dup("", 0);
     size_t n = strlen(t), k = 0;
@@ -9949,13 +10092,13 @@ _HELPER_FILES = lambda: {os.path.join("signet", "__init__.py"): _PY_HELPER, "Sig
                          os.path.join("julia", "Signet", "Project.toml"): _JL_PROJECT,
                          os.path.join("julia", "Signet", "src", "Signet.jl"): _JL_HELPER}
 _HELPER_DIR = None
-# Signet.jl as a package, for PackageCompiler (sgc). Under julia/, as Signet/ would clash with signet/ where case is ignored.
+# Signet.jl as a package, for PackageCompiler (Skeira). Under julia/, as Signet/ would clash with signet/ where case is ignored.
 _JL_PROJECT = """name = "Signet"
 uuid = "26e56b8c-bbc2-4e3a-98da-d492c4b93a7d"
 version = "0.1.8"
 
 [deps]
-JSON3 = "0f8b85d8-7281-11e9-16c2-39a750bddbf1"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 """
 
 
@@ -10088,7 +10231,7 @@ _PORTABLE = {"c": ["-static-libgcc"], "cpp": ["-static-libstdc++", "-static-libg
 def build_module(path: str, log=None, portable=False) -> list:
     """argv that runs a module given as a source file (see SOURCE_TYPES), building it first if needed.
     Raises LookupError if the compiler isn't installed and RuntimeError with the compiler's messages if the
-    build fails. `log(text)` is told when a build starts. portable links the language's runtime in (for sgc;
+    build fails. `log(text)` is told when a build starts. portable links the language's runtime in (for Skeira;
     not on macOS), so the program runs where that compiler isn't installed."""
     name = os.path.basename(path)
     stem, ext = os.path.splitext(name)
@@ -10280,8 +10423,9 @@ def read_ports(text: str):
 
 
 def timing(code, ports=lambda m: None) -> dict:
-    """The System's celerity and each module's: {"system": hz or None, "modules": {module: hz or None}}.
-    A module's is set by celerity(module, n) in the wiring, else its own signet: line, else the System's."""
+    """The System's celerity and each module's: {"system": hz or None, "modules": {module: hz or None},
+    "warp": {module: factor}}. A module's is set by celerity(module, n) in the wiring, else its own signet: line,
+    else the System's; "warp" holds each module that celerity(module, n) moves, with what its series axes are multiplied by."""
     nodes = list(_walk(parse_signals(code) if isinstance(code, str) else code))
     system, set_here, mods = None, {}, []
     for nd in nodes:
@@ -10293,11 +10437,54 @@ def timing(code, ports=lambda m: None) -> dict:
         found = [nd[4]] if nd[0] == "connect" else [it[1] for it in nd[4]] if nd[0] == "route" and nd[2] == "exit" \
             else [nd[2]] if nd[0] == "run" and isinstance(nd[2], str) and not nd[2].isdigit() else []
         mods += [m for m in found if m and m not in mods]
-    out = {}
+    out, warp = {}, {}
     for m in mods:
         own = (ports(m) or {}).get("celerity")
-        out[m] = set_here.get(m, system if own is None else float(own))
-    return {"system": system, "modules": out}
+        base = system if own is None else float(own)
+        out[m] = set_here.get(m, base)
+        if m in set_here and base is not None and base != set_here[m]:
+            warp[m] = base / set_here[m]
+    return {"system": system, "modules": out, "warp": warp}
+
+
+def celerity_warnings(code, ports=lambda m: None) -> list:
+    """The warnings a run would give for series crossing celerities without sync, without running: "line N: warning: ..."
+    strings. A Signal counts as a series when its source's out port or its destination's in port is declared one."""
+    nodes = list(_walk(parse_signals(code) if isinstance(code, str) else code))
+    system, here, decl = None, {}, {}
+    for nd in nodes:
+        if nd[0] == "celerity":
+            if nd[2] is None:
+                system = float(nd[3])
+            else:
+                here[nd[2]] = float(nd[3])
+    def p(m):
+        if m not in decl:
+            try:
+                decl[m] = ports(m) or {}
+            except ValueError:
+                decl[m] = {}
+        return decl[m]
+    def cel(m):
+        own = p(m).get("celerity")
+        return here.get(m, system if own is None else float(own))
+    out, prev = [], None
+    for nd in nodes:
+        src, dsts = (nd[2], [(nd[4], nd[5])]) if nd[0] == "connect" else \
+                    (nd[3], [(it[1], it[2]) for it in nd[4]]) if nd[0] == "route" and nd[2] == "exit" else (None, [])
+        synced, prev = prev is not None and prev[0] == "sync", nd
+        if synced or not src or src[0] != "ref" or not re.fullmatch(r"[A-Za-z_]\w*\.[A-Za-z_]\w*\.sig", src[1]):
+            continue
+        mod, port = src[1].split(".")[:2]
+        for dst, dport in dsts:
+            if not dst:
+                continue
+            cs, cd = cel(mod), cel(dst)
+            series = p(mod).get("out", {}).get(port, [""])[:1] == ["series"] or p(dst).get("in", {}).get(dport, [""])[:1] == ["series"]
+            if cs is not None and cd is not None and cs != cd and series:
+                out.append(f"line {nd[1]}: warning: {_bang(src[1])} goes from {mod} ({cs:g}) to {dst} ({cd:g}) without sync")
+                break
+    return out
 
 
 _KIND_HINT = {"range": ": a range is written {lo, hi}", "vector": ": a vector is written [a, b, ...]"}
@@ -10505,7 +10692,7 @@ class FolderHost:
     """A plain folder as Signet's world: every stamped .sig in it is live, any other file by name;
     parameters from --param; run(module) starts <module>.py/.jl/.sh or an executable <module> here.
     modules, {stem: {"argv": [...], "ports": {...}, "file": path}}, runs a listed module from its argv instead,
-    checked against those ports and stamped with that file (a module in Signet: "file" alone). For sgc."""
+    checked against those ports and stamped with that file (a module in Signet: "file" alone). For Skeira."""
 
     def __init__(self, params=None, timeout=3600, modules=None):
         self.params = {k.lower(): v for k, v in (params or {}).items()}
@@ -10514,6 +10701,8 @@ class FolderHost:
         self.states = {}
         self.going = {}          # module -> a run started in the background because it writes a stream
         self.errors = {}
+        self.warp = {}           # module -> factor for the domain axes of the series it writes (celerity(module, n))
+        self.celerity = {}       # module -> its celerity, for SIGNET_CELERITY; set by the Sequence before each run
 
     def point_param(self, point, name):
         raise LookupError(f"{point}:${name}: points need Starfire; outside it, use $name")
@@ -10612,6 +10801,7 @@ class FolderHost:
         written = [n for n, t in {n: os.stat(n).st_mtime_ns for n in os.listdir(".") if n.endswith(".sig") and os.path.isfile(n)}.items()
                    if before.get(n) != t]
         self._contract(module, ports, written=written)
+        self._warped(module, written)
         res = stamp("", module, written, os.path.basename(os.getcwd()) + ":", inputs or {}, name)
         for e in res["errors"]:
             print(f"{module}: {e}", file=sys.stderr)
@@ -10642,6 +10832,22 @@ class FolderHost:
             return self.modules[module].get("ports") or {}
         hits = self._hits(module)
         return None if not hits else self._file_ports(hits[0]) if len(hits) == 1 else {}
+
+    def _warped(self, module, written):
+        """Warp the series a module wrote by its celerity override, before they are stamped."""
+        k = self.warp.get(module)
+        for n in written if k else ():
+            if not re.fullmatch(re.escape(module) + r"\.[A-Za-z_]\w*\.sig", n):
+                continue
+            try:
+                with open(n, encoding="utf-8") as f:
+                    obj = json.load(f)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue                  # stamp() reports it
+            if isinstance(obj, dict) and _series_parts(obj.get("value")):
+                obj["value"] = _scale_axis(obj["value"], k)
+                with open(n, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
     def _contract(self, module, ports, inputs=None, written=None):
         errs = contract_errors(module, ports, inputs, written)
@@ -10681,7 +10887,7 @@ class FolderHost:
         inputs_path = f"{module}.inputs.json"
         write_inputs(inputs_path, inputs)
         before = self._files()
-        env = module_env(os.environ, "", module, os.path.abspath(inputs_path) if inputs else "")
+        env = module_env(os.environ, "", module, os.path.abspath(inputs_path) if inputs else "", self.celerity.get(module))
         streams = [f"{module}.{p}.sig" for p, w in (ports or {}).get("out", {}).items() if w[:1] == ["stream"]]
         if streams:
             for path in streams:            # there from the start, so a reader can connect at once
@@ -10736,6 +10942,7 @@ class FolderHost:
             raise RuntimeError(f"{module} failed (exit {code})")
         written = [n for n, t in self._files().items() if before.get(n) != t]
         self._contract(module, ports, written=written)
+        self._warped(module, written)
         res = stamp("", module, written, os.path.basename(os.getcwd()) + ":", inputs, file)
         for e in res["errors"]:
             print(f"{module}: {e}", file=sys.stderr)
@@ -10967,6 +11174,8 @@ def main(argv=None) -> int:
         if wiring:
             raise ValueError("\n".join(wiring))
         if a.check:
+            for w in celerity_warnings(tree, host.module_ports):
+                print("signet: " + w, file=sys.stderr)
             print(f"{a.file}: ok")
             return 0
         seq = Sequence(code, None, host, now=time.monotonic())
@@ -10991,9 +11200,9 @@ _HELPER_MODULE = None
 
 def __getattr__(name):
     # A module in the same folder as signet.py imports this file rather than the helper package,
-    # so `from signet import signals` (and Series, Bus, Quaternion) is answered with the same helper.
+    # so `from signet import signals` (and Series, Bus, Quaternion, celerity) is answered with the same helper.
     global _HELPER_MODULE
-    if name in ("signals", "Series", "Bus", "Stream", "Quaternion"):
+    if name in ("signals", "Series", "Bus", "Stream", "Quaternion", "celerity"):
         if _HELPER_MODULE is None:
             import types
             _HELPER_MODULE = types.ModuleType("signet_helper")

@@ -15,14 +15,14 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.8.8</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
-<li class="l3"><a href="#whats-new">What's new in 26.b.0.1.8.8</a></li>
+<li class="l3"><a href="#whats-new">What's new in 26.b.0.1.9</a></li>
 <li class="l3"><a href="#celerity-and-window">Celerity and window</a></li>
 <li class="l3"><a href="#quaternions-elseif-and-base">Quaternions, elseif and base</a></li>
 <li class="l2"><a href="#modules">Modules</a></li>
@@ -38,10 +38,10 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation · 26.b.0.1.8.8</p>
+<p>Documentation · 26.b.0.1.9</p>
 </header>
 
-<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.8.8) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
 <p><span class="sn">Signet</span> was initially developed for <a href="../starfire">Starfire</a>, a graphical environment for test engineering and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.</p>
 <p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The <span class="sn">Signet</span> Programming Language</em></a> (Daniel Desai, 2026). </p>
 <h2 id="contents">Contents</h2>
@@ -162,8 +162,8 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
-<h3 id="whats-new">What's new in 26.b.0.1.8.8</h3>
-<p>Since 26.b.0.1.7:</p>
+<h3 id="whats-new">What's new in 26.b.0.1.9</h3>
+<p>Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):</p>
 <table>
 <thead>
 <tr>
@@ -194,7 +194,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the release date too: <code>signet 26.b.0.1.8.8 (2026-12-01)</code></td>
+<td>Prints the release date too: <code>signet 26.b.0.1.9 (2026-12-01)</code></td>
 </tr>
 <tr>
 <td><code>celerity(1000)</code></td>
@@ -224,9 +224,25 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <td><code>signet.AST</code></td>
 <td>The version of the shape of <code>parse_signals()</code>'s nodes, beside <code>signet.API</code> (for Skeira)</td>
 </tr>
+<tr>
+<td><code>SIGNET_CELERITY</code></td>
+<td>Each module run gets its celerity (its own, set in the wiring, or the system's); unset when there is none. Read it with <code>signet.celerity()</code> (Python), <code>Signet.celerity()</code> (Julia), <code>signet::celerity()</code> (C++) or <code>signet_celerity()</code> (C)</td>
+</tr>
+<tr>
+<td>Julia helper on JSON.jl</td>
+<td><code>using Signet</code> reads and writes Signals with JSON.jl, or with JSON3 where only it is installed</td>
+</tr>
+<tr>
+<td><code>--check</code> warnings</td>
+<td><code>--check</code> also prints the celerity warnings, on stderr; the file is still ok</td>
+</tr>
+<tr>
+<td><code>timing()</code>, <code>connections()</code>, <code>celerity_warnings()</code></td>
+<td><code>timing()</code> gives each overridden module's warp factor; <code>connections()</code> marks a synced connect with <code>"sync": true</code>; <code>celerity_warnings()</code> lists the warnings without running (for Skeira)</td>
+</tr>
 </tbody>
 </table>
-<h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6, 26.b.0.1.8.8)</h3>
+<h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6, 26.b.0.1.9)</h3>
 <p>A module's <strong><em>celerity</em></strong> is what the speed of light is to the real universe. The speed of light is the exchange rate between time and space: it fixes how much distance a second of time corresponds to, and how fast a cause can reach its effect, but says nothing about how finely space or time is measured. Celerity is the same kind of constant for a module: the exchange rate between its steps and its domain, in steps per unit of domain. That is the reciprocal of its sample time, in Hz, or per unit of a series' domain when that isn't time. Like the speed of light, it never changes how densely anything is sampled: a series keeps its own <code>x</code> values.</p>
 <pre><code class="language-signet">celerity(1000)                        # System clock: 1000 steps a second
 celerity(logger, 10)                  # logger's clock: 10 steps a second
@@ -269,6 +285,7 @@ run(logger)
 <p><code>sync</code> sets a Signal to the speed of its destination: its domain axis is multiplied by the source module's celerity over the destination's, and its values stay as they are. Both modules need a celerity, and the Signal must be a series. A series connected between modules of different celerities without <code>sync</code> still goes as written, with a warning: <code>signet: line 4: warning: sensor.volts! goes from sensor (1000) to logger (10) without sync</code>.</p>
 <p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0, and <code>celerity</code> and <code>sync</code> can still be used as names (<code>let celerity = 3</code>). Streams aren't warped. Without a <code>window</code>, an input may be any length.</p>
 <p><code>melt(series)</code> is the reverse of <code>freeze</code>: it writes a real or complex series at once as an ended, stamped stream Signal (its last 1,024 samples) and gives the stream, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code>.</p>
+<p>Each module run gets its celerity in <code>SIGNET_CELERITY</code>: the one <code>celerity(module, n)</code> gives it, else its own, else the system's. Most modules declare none and get the system's; with no celerity anywhere, the variable isn't set. A module that makes samples can space them <code>1 / celerity</code> apart. The helpers read it: <code>signet.celerity()</code> in Python and <code>Signet.celerity()</code> in Julia (<code>None</code> or <code>nothing</code> when unset), <code>signet::celerity()</code> in C++ and <code>signet_celerity()</code> in C (0 when unset); other languages read the variable.</p>
 <h3 id="quaternions-elseif-and-base">Quaternions, <code>elseif</code> and <code>base</code> (26.b.0.1.7)</h3>
 <table>
 <thead>
@@ -369,7 +386,7 @@ signals.total = sum(signals.v)
 <tr>
 <td>Julia</td>
 <td><code>.jl</code></td>
-<td>Interpreted (<code>using Signet: signals</code>; needs JSON3)</td>
+<td>Interpreted (<code>using Signet: signals</code>; needs JSON.jl, or JSON3)</td>
 </tr>
 <tr>
 <td>ALGOL 68</td>
@@ -417,7 +434,7 @@ main = do
   i &lt;- getFloat &quot;amps&quot;
   put &quot;watts&quot; (v * i) &quot;&quot;
 </code></pre>
-<p>Quaternion ports work in every helper: <code>Quaternion</code> in Python, Quaternions.jl's <code>Quaternion</code> in Julia (loaded only when a quaternion is used, so other Julia modules still need only JSON3), <code>signet::Quaternion</code> in C++, <code>signet_quaternion</code> in C, <code>signet::Quaternion</code> in Rust, <code>Signet.Quaternion</code> in Ada, <code>type(signet_quaternion)</code> in Fortran, <code>SIGNETQUAT</code> in ALGOL 68 and <code>Quaternion</code> in Haskell. A quaternion input reads a real or complex number as a quaternion too, which is how a <code>hypercomplex</code> port is read in a compiled language.</p>
+<p>Quaternion ports work in every helper: <code>Quaternion</code> in Python, Quaternions.jl's <code>Quaternion</code> in Julia (loaded only when a quaternion is used, so other Julia modules still need only JSON.jl, or JSON3), <code>signet::Quaternion</code> in C++, <code>signet_quaternion</code> in C, <code>signet::Quaternion</code> in Rust, <code>Signet.Quaternion</code> in Ada, <code>type(signet_quaternion)</code> in Fortran, <code>SIGNETQUAT</code> in ALGOL 68 and <code>Quaternion</code> in Haskell. A quaternion input reads a real or complex number as a quaternion too, which is how a <code>hypercomplex</code> port is read in a compiled language.</p>
 <h3 id="helpers">Helpers</h3>
 <p>Language helper files are embedded in <span class="sn">Signet</span>. To write them out, run:</p>
 <pre><code class="language-sh">signet --export-helpers include
@@ -531,7 +548,7 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.8.8 (2026-12-01)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.9 (2026-12-01)</code></td>
 </tr>
 </tbody>
 </table>
@@ -555,7 +572,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.8.8 (2026-12-01)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9 (2026-12-01)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -565,7 +582,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.8.8 (2026-12-01) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9 (2026-12-01) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="visualizing-a-system">Visualizing a system</h2>
 <p>In the system's working folder:</p>

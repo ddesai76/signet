@@ -1,6 +1,6 @@
 # regress.yml:    SIGNET REGRESSION ON LINUX, WINDOWS AND MACOS: FROM SOURCE, THE PIPX INSTALL, AND THE STANDALONE AND ONEFILE BINARIES
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-29
+# UPDATED:        2026-12-01
 # VERSION:        26.b.0.1.8.6
 #
 # Expects regress.py and blocks.json in signet-tests/ at the top of the repo.
@@ -39,7 +39,7 @@ jobs:
         with:
           ghc-version: '9.6'
       - name: Julia packages
-        run: julia -e 'using Pkg; Pkg.add(["JSON3", "Quaternions"])'
+        run: julia -e 'using Pkg; Pkg.add(["JSON", "JSON3", "Quaternions"])'   # JSON3: the helper's fallback, tested too
 
       - name: Toolchains (Linux)
         if: runner.os == 'Linux'
