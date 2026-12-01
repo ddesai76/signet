@@ -1,98 +1,379 @@
-# STARSCOPE & Perceptor
+# Signet
 
-**STARSCOPE** is a local, tabbed campaign editor for organizing aerospace test plans, requirements, and test suites. It exports to `.camp`, `.docx`, `.vcrm`, and print/PDF.
+**Signet 26** (26.b.0.1.8.6) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
-**Perceptor** (`perceptor.py`) is a lightweight standalone test card creator ("Epsilon3-lite"). It runs independently for single test cards or embedded directly inside STARSCOPE tabs.
+Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
-> **Note:** Neither tool executes or tracks live tests—they structure test plans into clean, consistent document exports.
+Documentation: [signet-lang.org/documentation](https://signet-lang.org/documentation/). For further details, see [*The Signet Programming Language*](https://signet-lang.org/book) (Daniel Desai, 2026).
 
----
+## Contents
 
-## Quick Start
+| File | What it is |
+|---|---|
+| `signet.py` | The reference implementation: the evaluator, CLI and embedded module helpers |
+| `build.sh` | Builds the standalone `signet` binary from `signet.py` on Linux (`--onefile` for a single file) |
+| `build.ps1` | The same on Windows: `signet.exe` (`-OneFile` for a single file; `-Installer` for the installer) |
+| `signet.iss` | The Windows installer (Inno Setup), built by `build.ps1 -Installer` |
+| `pyproject.toml` | The PyPI package, `signet-lang` |
+| `.github/workflows/regress.yml` | Runs `signet-tests/regress.py` on Linux, Windows and macOS, from source and the pipx install, and on the Linux and Windows binaries |
+| `.github/workflows/release.yml` | Publishes a tagged release to PyPI once the regression passes |
+| `visualizer.py` | Draws a system as SVG, in the style of Starfire's System view |
+| `signet-tests/` | The regression suite: every example in the book, and every case added since |
+| `documentation/` | The signet-lang.org site: the landing page and this documentation |
 
-```bash
-# Run STARSCOPE (Campaign Editor) -> http://localhost:5791
-python3 starscope.py [--port <n>] [--no-browser]
+## Install
 
-# Run Perceptor (Single Test Card Editor) -> http://localhost:5790
-python3 perceptor.py [--port <n>] [--no-browser]
+From PyPI, as `signet-lang` (the command is `signet`).
+
+```sh
+pipx install signet-lang
+pipx upgrade signet-lang       # a newer release
 ```
 
-### Dependencies
-* **Runtime:** Standard Python 3 library (`http.server`).
-* **STARSCOPE Exports:** `python-docx` (`pip install python-docx`) for Word generation.
-* **Development/Testing:** `pytest` (`pip install pytest`).
+On Linux, `#!/usr/bin/env signet` as a program's first line lets `chmod +x hello.sg && ./hello.sg` run it.
 
----
+`signet.py` needs only Python 3.8 or later and its standard library, so it also runs without installing: put `signet.py`, or the standalone `signet` binary, in the working folder. To build the binary, run `./build.sh` on Linux, or `powershell -ExecutionPolicy Bypass -File build.ps1` on Windows (needs `python -m pip install nuitka`).
 
-## Core Features & Workflow
+Signet runs on Linux, macOS and Windows. On Windows, `pipx install signet-lang` works as on Linux, or `build.ps1 -Installer` makes `signet-<version>-windows-x86_64-setup.exe`, which installs `signet.exe` for one user or for all and puts it on `PATH`. A Python module runs with the Python on `PATH` (`python`, else `py`), so it sees the packages installed there.
 
-### 1. STARSCOPE (Campaign Management)
-* **Metadata & Requirements:** Set campaign ID (`SC-` prefix), revision, lead, and project info. Includes a manual Requirements definition table.
-* **Test Series:** Numbered test list (`1, 2, 3...`). Clicking **Open** launches or creates a `.test` file in a dedicated tab.
-* **Free-form Writeup Sections:** Repeating header and raw-text blocks rendered after the test list.
-* **Verification Cross-Reference Matrix (VCRM):** Automatically cross-references campaign Requirements against individual test card `Requirement(s)` fields to generate a read-only coverage report (`Covered`, `Partial`, `Planned`, `Not Covered`). Exports to `.vcrm` (JSON), `.docx`, and PDF. Excludes ancillary tests.
+## Hello, Signal
 
-### 2. Perceptor (Test Card Editor)
-* **Card Metadata:** Project, system, test conductor, QA, date, and `Requirement(s)` mapping string (e.g., `REQ-BATT-014, REQ-BATT-021`).
-* **Test Points:** Incremented by 10 (`10, 20, 30...`). Tracks action, expected result, reference, responsible party (RP), date, time, initial, and sign-off status (`RFI`, `PASS`, `CAUTION`, `FAIL`).
-* **Nomenclature & References:** Supports raw LaTeX math/symbols (`\alpha`, `\Delta_max`) and cited documents.
-* **Notes & Warnings:** Free-text callout boxes rendered in blue (Notes) and red (Warnings).
-
-### 3. File Locking
-* Save/export a `.test` file as **Locked** to freeze baseline content before test execution.
-* **Locked behavior:** Freezes metadata, initial test points, nomenclature, and references. Sign-off fields (Date, Time, Initial, Quality) and newly inserted test points remain editable.
-* STARSCOPE tabs display a 🔒 icon on locked files.
-
-### 4. Flag, Capture & Jira Integration
-* **Flag (🚩):** Highlights a test point in NVG amber during interaction without restricting edit rights.
-* **Capture (📸 / 📷):** Captures single frames via `getUserMedia()` from connected webcams or UVC-compliant devices (e.g., thermal cameras). Saves images as local `<timestamp>.jpg` files attached as point thumbnails.
-* **Jira Ticket Creation (🎫):**
-  * Requires placing `jira_ticket.py` and `jira_config.json` in the working directory.
-  * Displays a bug-creation button on test points marked `CAUTION` or `FAIL`.
-  * Displays a task-creation button on Test Series rows in STARSCOPE for planning work.
-  * Auto-links created tickets to a campaign's Jira Epic key if specified.
-
----
-
-## Export Formats
-
-| Scope | Format | Purpose |
-| :--- | :--- | :--- |
-| **STARSCOPE** | `.camp` | Native JSON campaign save file. |
-| | `.docx` | Formatted Word document with tables and styled callouts. |
-| | `.vcrm` | VCRM snapshot JSON file. |
-| | **Print / PDF** | Browser-rendered campaign summary document. |
-| **Perceptor** | `.test` | Native JSON test card save file (supports locked/unlocked state). |
-| | `.csv` | Flat data dump of metadata and test points. |
-| | **Print / PDF** | Formatted B612 single-page or multi-page field test card. |
-
----
-
-## System Architecture
-
+`hello.sg`
 ```
-┌─────────────────────────────────────────────────────────────┐
-│ STARSCOPE (starscope.py)                                    │
-│ ├─ Serves UI (static/starscope.css)                         │
-│ ├─ Generates Campaign & VCRM .docx / .camp / PDF exports     │
-│ └─ Hosts embedded Test Card tabs                            │
-│    └─ <iframe src="/test?load=TC-01.test">                 │
-│       └─ Perceptor UI (perceptor.py + static/perceptor.css) │
-└─────────────────────────────────────────────────────────────┘
+echo('Hello, world!')
 ```
 
-* **Zero Duplication:** `starscope.py` imports `perceptor.py` directly to reuse its data models (`TestCard`, `TestPoint`) and HTTP handlers.
-* **Isolated Dependencies:** `python-docx` is confined to STARSCOPE export endpoints. Perceptor relies strictly on the Python standard library.
-* **File Architecture:** The entire suite consists of 4 main source files:
-  * `starscope.py`
-  * `perceptor.py`
-  * `static/starscope.css`
-  * `static/perceptor.css`
+```
+$ signet hello.sg
+→ line 1: 'Hello, world!' = "Hello, world!"
+```
 
----
+Without installing, run `python3 signet.py hello.sg` from source, or `./signet hello.sg` with the standalone binary. The rest of this README uses `signet`.
 
-## Comparison Summary
+That's just saying hello, but to say it with a Signal, edit `hello.sg` so it's a module with an output port, write a second module `world.cpp` to receive the message, and wire the two together with `messenger.sg`:
 
-* **vs. Epsilon3:** Epsilon3 is a cloud SaaS platform designed for live procedure execution, telemetry integration, and multi-user e-signatures. STARSCOPE/Perceptor is a local, lightweight tool designed for the *drafting and structuring phase* before execution.
-* **vs. Word/Excel:** Eliminates formatting drift, re-typing of nomenclature tables, and manual VCRM cross-referencing by treating test plans as single-source JSON data that compiles into clean documents.
+`hello.sg`
+```
+# signet: out text::message
+let hello = 'Hello, world!'
+output(text::message, hello)
+```
+
+`world.cpp`
+```cpp
+// signet: in text::input
+#include <signet.hpp>
+#include <iostream>
+int main() {
+    auto m = signet::in<std::string>("input");
+    std::cout << m << '\n';
+    return 0;
+}
+```
+
+`messenger.sg`
+```
+run(hello)
+connect(hello.message!, world.input)
+run(world)
+```
+
+```
+$ signet messenger.sg
+→ Hello, world!
+```
+
+`connect` transmits a Signal from one module's output port to another module's input port. Within a single pass the graph is acyclic, because a module can only read a Signal that already exists. Feedback loops are written as passes, each reading what the one before it wrote.
+
+## Signals
+
+A Signal is one named result of one module run, kept as JSON in the working folder. In code, a module's output is written `module.port!`. After `messenger.sg` runs in a folder called `messenger`, `hello.message!` holds:
+
+```json
+{"value": "Hello, world!", "type": "text", "origin": "messenger:hello.message",
+ "generated": "2026-11-19T17:08:22Z", "signet": "26.b.0.1.7.5", "inputs": {},
+ "module": {"file": "hello.sg", "sha256": "1f3412ff…"}, "hash": "a7dd3f81…"}
+```
+
+`origin` is the folder, module and port; `signet` is the version that stamped it; `inputs` holds each input's hash and source (`hello.sg` has none); `module` is the module file and its SHA-256; `hash` is the value's.
+
+When a module's run ends cleanly, Signet ***stamps*** each Signal it wrote. A stamp records the hash of every input value and where it came from: a Signal by its stamp, a file by its SHA-256, a parameter by its value. It also records the module file. If anyone edits the Signal afterwards, it no longer matches its stamp.
+
+## The language at a glance
+
+Signet borrows from Python, Julia, MATLAB, BASIC, Fortran 90, Rust, Haskell, C++ and the Unix shell. Typing is strong and dynamic, with optional `type::` annotations. Indexing is zero-based by default; `index(1)` changes that. Slices include both ends, and `last` names the last element.
+
+Signet is deliberately not Turing-complete. Each loop is capped at 100,000 iterations, there is no unbounded `while`, and functions are non-recursive, so every script terminates. Anything that needs more complexity can be implemented in a module written in a different language.
+
+```
+# Comments start with #
+let mass = $mass                      # A parameter, from --param mass=…
+where gravity = 9.81                  # A constant
+let weight = mass * gravity           # A variable
+echo(weight)
+
+for k = 0:2                           # Loops are bounded
+  if k == 1 then
+    echo(k)
+  end if
+next k
+
+f(x) = x**2 + 1                       # Short form of function … end function
+let v = map(f, [1, 2, 3])
+
+connect(v, plot.y)                    # Give a module's input a value
+run(plot)
+lineage(plot.figure!)                 # Print the chain that made a Signal
+```
+
+Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `bus`, or a file extension such as `csv`.
+
+Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex` (`.sta`), ablative `ab` (`.lta`) or adessive `ad` (`.lle`).
+
+Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`.
+
+Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
+
+### What's new in 26.b.0.1.8.6
+
+Since 26.b.0.1.7:
+
+| Feature | What it does |
+|---|---|
+| `signet` with no file | The REPL: Signet a line at a time; a bare expression prints its value. `-q` leaves out the banner |
+| `--graph` | Prints the system as a Graphviz graph, without running it |
+| `--toolchains` | Lists the module languages this machine can run or build, with versions |
+| Run-time type checks | Each connected value is checked against its port's type before the module runs (see [Modules](#modules)) |
+| Windows and macOS | Supported, with a Windows installer (`build.ps1 -Installer`); a Python module runs with the Python on `PATH` |
+| `--version` | Prints the release date too: `signet 26.b.0.1.8.6 (2026-11-29)` |
+| `celerity(1000)` | Sets the system's celerity, in Hz; `celerity(gain, 50)` sets one module's (see [Celerity and window](#celerity-and-window)) |
+| `celerity 100`, `window 4096` | In a module's `signet:` line: its own celerity, and the most samples a vector or series input may hold |
+
+### Celerity and window
+
+A module's ***celerity*** is what the speed of light is to the real universe. The speed of light is the exchange rate between time and space: it fixes how much distance a second of time corresponds to, and how fast a cause can reach its effect, but says nothing about how finely space or time is measured. Celerity is the same kind of constant for a module: the exchange rate between its steps and its domain, in steps per unit of domain. That is the reciprocal of its sample time, in Hz, or per unit of a series' domain when that isn't time. Like the speed of light, it never changes how densely anything is sampled: a series keeps its own `x` values.
+
+```
+celerity(1000)                        # System clock: 1000 steps a second
+celerity(logger, 10)                  # logger's clock: 10 steps a second
+connect(sensor.volts!, logger.v)
+run(logger)
+```
+
+| Syntax | Definition |
+|---|---|
+| `celerity(n)` | The system's celerity. A module without one of its own runs at it |
+| `celerity(module, n)` | One module's celerity, in place of the one it declares |
+| `celerity n` in a `signet:` line | The celerity a module declares for itself: `# signet: celerity 100, in float::x, out float::y` |
+| `window n` in a `signet:` line | The most samples a vector or series input may hold. A longer one stops the run: `logger.v holds at most 1024 samples, got 2000` |
+
+Every module runs at the system's celerity unless it sets its own. Changing a module's celerity is like applying `warp` to every domain axis in it: each series' axis stretches or shrinks by the ratio of the two celerities, and the values stay as they are. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down. `sync`, coming in 26.b.0.1.8.8, will set a Signal to the speed of its destination, warping its domain axis by the same ratio.
+
+Each `celerity(...)` is set once, at the top level of the wiring, with a number above 0, and `celerity` can still be used as a name (`let celerity = 3`). In 26.b.0.1.8.6, celerity is declared and checked but doesn't yet change a run. Without a `window`, an input may be any length.
+
+### Quaternions, `elseif` and `base` (26.b.0.1.7)
+
+| Syntax | Definition |
+|---|---|
+| `if c then … elseif d then … else … end if` | Further conditions, tested in turn; one `end if` closes the chain. `then` is optional |
+| `base(value, from, to)` | An integer's digits read in base `from` and written in base `to` (2 to 36): `base(255, 10, 16)` is `"FF"`, `base('FF', 16, 10)` is `255`. Base 10 gives an `int`, any other base `text`. A hex or bits value gives its own digits |
+| `(w, x, y, z)` | A quaternion, w + xi + yj + zk: `let quaternion::q = (1, 0, 0, 0)` |
+| `quaternion` | A quaternion; also `vector::quaternion` and `series::<domain>::quaternion` |
+| `hypercomplex` | A real, complex or quaternion number |
+| `+ - * /` on quaternions | Hamilton product (`i * j` is `k`); a real or complex number promotes. `p / q` is `p` times the inverse of `q`. Only `==` and `/=` compare |
+| `abs(q)`, `\|q\|`, `conj(q)`, `q‾`, `arg(q)` | Norm, conjugate, and the angle from the real axis (0 to π) |
+| `q ** n`, `power(q, n)`, `root(q, n)` | A real power or root (principal value) |
+| `Re(q)`, `Im(q)` | The real part `w`, and the vector part `[x, y, z]` |
+| `versor(q)` | `q` over its norm |
+| `ang2quat(Z, Y, X)` | The unit quaternion of a rotation by Z, then Y, then X (yaw, pitch, roll), in radians |
+| `quat2ang(q)` | `[Z, Y, X]` back, in radians; at a pitch of ±π/2 the roll is 0 and Z takes the rest |
+| `sum`, `product`, `mean`, `norm`, `length` | Also work on a `vector::quaternion` (`product` multiplies in order) |
+
+`num` is still a real or complex number, so existing `num` ports are unchanged. `quaternion::` doesn't turn a real into a quaternion (as `complex::` doesn't).
+
+Added: the built-in functions `versor`, `quat2ang`, `ang2quat` and `base`, the keyword `elseif`, and the type `hypercomplex` (a supertype of real, complex and quaternion).
+
+## Modules
+
+A module is any program that reads its inputs and writes its outputs as Signals. A module declares its ports in a comment, using its own language's comment marker (`#`, `//`, `--` or `!`). For example, `multiply.py`:
+
+```python
+# signet: in float::volts, in float::amps, out float::watts
+from signet import signals
+signals.watts = signals.volts * signals.amps   # Writes multiply.watts!
+```
+
+`run(multiply)` finds `multiply.<ext>` in the working folder. There can be only one module per name: if `multiply.py` and `multiply.sg` are both present, Signet reports `multiply matches multiply.py, multiply.sg`.
+
+Before a module runs, Signet checks each connected value against its port's type and stops the run if one doesn't fit: `line 9: multiply.volts takes float, got text (from $volts)`. Numbers nest as `hex` ⊂ `int` ⊂ `real` ⊂ `num`, and the value counts, so a `num` that is real fits a `float::` port and a complex one doesn't. `hypercomplex` takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.
+
+The same line can also declare the module's celerity and window:
+
+```python
+# signet: celerity 100, window 1024, in vector::float::v, out float::total
+from signet import signals
+signals.total = sum(signals.v)
+```
+
+| Language | Extension | How it runs |
+|---|---|---|
+| Signet | `.sg` | Natively |
+| Python | `.py` | Interpreted (`from signet import signals`) |
+| Julia | `.jl` | Interpreted (`using Signet: signals`; needs JSON3) |
+| ALGOL 68 | `.a68` | Interpreted |
+| C, C++ | `.c`, `.cpp` | Compiled by Signet (C11, C++17) |
+| Rust | `.rs` | Compiled by Signet with `rustc` (no Cargo) |
+| Ada | `.adb` | Compiled by Signet with `gnatmake` |
+| Fortran | `.f90` | Compiled by Signet with `gfortran` |
+| Haskell | `.hs` | Compiled by Signet with `ghc` (`import Signet`) |
+
+Signet compiles a module the first time it runs, and again only when its source or Signet changes. On Debian or Ubuntu, install the compilers with:
+
+```sh
+sudo apt install gcc g++ gnat gfortran rustc ghc
+```
+
+`signet --toolchains` lists the module languages this machine can run or build, with each tool's version and path.
+
+A Haskell module, `multiply.hs`:
+
+```haskell
+-- signet: in float::volts, in float::amps, out float::watts
+import Signet
+
+main :: IO ()
+main = do
+  v <- getFloat "volts"
+  i <- getFloat "amps"
+  put "watts" (v * i) ""
+```
+
+Quaternion ports work in every helper: `Quaternion` in Python, Quaternions.jl's `Quaternion` in Julia (loaded only when a quaternion is used, so other Julia modules still need only JSON3), `signet::Quaternion` in C++, `signet_quaternion` in C, `signet::Quaternion` in Rust, `Signet.Quaternion` in Ada, `type(signet_quaternion)` in Fortran, `SIGNETQUAT` in ALGOL 68 and `Quaternion` in Haskell. A quaternion input reads a real or complex number as a quaternion too, which is how a `hypercomplex` port is read in a compiled language.
+
+### Helpers
+
+Language helper files are embedded in Signet. To write them out, run:
+
+```sh
+signet --export-helpers include
+```
+
+| Language | File | Use |
+|---|---|---|
+| Ada | `signet.ads`, `signet.adb` | `with Signet;` |
+| C | `signet.h` | `#include <signet.h>` |
+| C++ | `signet.hpp` | `#include <signet.hpp>` |
+| Fortran | `signet.f90` | `use signet` |
+| Haskell | `Signet.hs` | `import Signet` |
+| Rust | `signet.rs` | `use signet::get_f64;` |
+
+The helpers only change when Signet does, so export them again after updating. To compile a module yourself and check it for errors before wiring it in:
+
+```sh
+gcc -O2 -std=c11 -I include module.c -o module -lm
+g++ -O2 -std=c++17 -I include module.cpp -o module
+
+# Rust: build the library once, then each module
+rustc --edition 2021 -O --crate-type rlib --crate-name signet include/signet.rs -o include/libsignet.rlib
+rustc --edition 2021 -O --extern signet=include/libsignet.rlib module.rs -o module
+
+# Fortran: compile the helper once, then link each module
+gfortran -O2 -c -J include include/signet.f90 -o include/signet.o
+gfortran -O2 -I include module.f90 include/signet.o -o module
+
+# Ada
+mkdir -p obj && gnatmake -q -O2 -gnat2012 -Iinclude -D obj module.adb -o module
+
+# Haskell
+ghc -O1 -iinclude -outputdir obj module.hs -o module
+```
+
+Streams default to a window of 1024 samples. For example, in Python:
+
+```python
+v = signals.stream("volts", domain="time", window=1024)
+v.write(t, x)
+```
+
+## Command line
+
+```
+signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
+       [--export-helpers DIR] [--connections] [--graph] [--toolchains] [-q] [--version]
+```
+
+| Flag | Does |
+|---|---|
+| `--param NAME=VALUE` | Sets `$NAME` (repeatable) |
+| `--check` | Reads the file and reports every suspect line, without running it |
+| `--lineage SIG` | Prints the chain that made a Signal in this folder (`name!`) |
+| `--export-helpers DIR` | Writes the module helpers into `DIR` |
+| `--connections` | Prints the file's `connect()`s as JSON, without running it |
+| `--graph` | Prints the system as a Graphviz graph, without running it |
+| `--toolchains` | Lists the module languages this machine can run or build, with versions |
+| `-q`, `--quiet` | Starts the REPL without its banner |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.8.6 (2026-11-29)` |
+
+With no file, `signet` starts the REPL.
+
+Exit codes: `0` means the file ran to the end, `1` means an error (the message names the line), and `2` means the code reached `break`.
+
+Both `.sg` and the older `.signet` extension are accepted.
+
+### Lineage
+
+```
+$ signet --lineage performance_test.report!
+performance_test.report! = true  bool  made by chamber:performance_test.report at …, stamp ok
+  module performance_test.rs (unchanged)
+  temperature <-
+    tvac.temperature! = {…}  stream::time::float  made by chamber:tvac.temperature at …, stamp ok
+      module tvac.rs (unchanged)
+      setpoint <- written in the code
+```
+
+Problems are reported in the chain as `edited after it was stamped`, `replaced by a later run`, `missing`, `module … (changed since)` or `file … (changed since)`.
+
+### The REPL
+
+`signet` with no file reads Signet a line at a time, in the current folder, so it can `connect()` and `run()` the modules there. A bare expression prints its value; `echo()` prints as it does in a file:
+
+```
+$ signet
+
+   _____ _                  __      signet-lang.org/documentation
+  / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
+  \__ \/ / __ `/ __ \/ _ \/ __/
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.8.6 (2026-11-29)
+/____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
+       /____/
+
+signet> let v = [1, 2, 3]
+signet> sum(v) * 2
+12
+signet> echo(v)
+line 3: v = [1, 2, 3]
+```
+
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.8.6 (2026-11-29) on Linux x86_64, Python 3.12.3`.
+
+Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
+
+## Visualizing a system
+
+In the system's working folder:
+
+```sh
+signet wiring.sg --graph | dot -Tsvg -o system.svg
+python3 visualizer.py wiring.sg -o diagram.svg --theme light --large --label car=10:speed
+```
+
+`--graph` prints the system as a Graphviz graph without running it, and Graphviz's `dot` draws it (`sudo apt install graphviz`). `visualizer.py` draws it in the style of Starfire's System view, using only the standard library: it uses `signet.py` from its own folder if present, or else the `signet` command. A line is solid where its source Signal exists and faint where there is no data yet. In both, stepped feedback lines are dashed.
+
+## Starfire
+
+In Starfire, Signet code goes in each test point's **Signals** box, and a point's Signal is written `10:module.port!`. If `signet.py` is next to `starfire.py`, Starfire imports it. See the [Starfire README](https://github.com/ddesai76/starfire).
+
+## License
+
+MIT. The software is provided "as is", without warranty of any kind. See `LICENSE`.
