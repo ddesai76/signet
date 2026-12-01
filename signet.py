@@ -5030,9 +5030,9 @@ function jsonlib()
     end
     JSONLIB[]
 end
-# Run in the latest world: the JSON package is loaded after this module.
-jsonread(text) = Base.invokelatest(t -> native(nameof(jsonlib()) === :JSON3 ? jsonlib().read(t) : jsonlib().parse(t)), text)
-jsonwrite(v) = Base.invokelatest(x -> nameof(jsonlib()) === :JSON3 ? jsonlib().write(x) : jsonlib().json(x), v)
+# Load first, then call in the latest world: the JSON package is newer than this module.
+jsonread(text) = (lib = jsonlib(); Base.invokelatest(t -> native(nameof(lib) === :JSON3 ? lib.read(t) : lib.parse(t)), text))
+jsonwrite(v) = (lib = jsonlib(); Base.invokelatest(x -> nameof(lib) === :JSON3 ? lib.write(x) : lib.json(x), v))
 
 # Parsed JSON as plain Julia values; arrays narrowed where they can be.
 native(v::AbstractDict) = Dict{String,Any}(String(k) => native(e) for (k, e) in v)
