@@ -22,6 +22,8 @@
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#whats-new-0193">What's new in 26.b.0.1.9.3</a></li>
+<li class="l3"><a href="#tessar">Tessar</a></li>
 <li class="l3"><a href="#whats-new">What's new in 26.b.0.1.9</a></li>
 <li class="l3"><a href="#celerity-and-window">Celerity and window</a></li>
 <li class="l3"><a href="#quaternions-elseif-and-base">Quaternions, elseif and base</a></li>
@@ -158,10 +160,73 @@ connect(v, plot.y)                    # Give a module's input a value
 run(plot)
 lineage(plot.figure!)                 # Print the chain that made a Signal
 </code></pre>
-<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
+<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="whats-new-0193">What's new in 26.b.0.1.9.3</h3>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tessar::float</code>, <code>tessar::complex</code></td>
+<td>A dense 4-D array with named axes; <code>tessar</code> is now a type word. See <a href="#tessar">Tessar</a></td>
+</tr>
+<tr>
+<td><code>series2tess</code>, <code>tess2series</code>, <code>tesspeak</code>, <code>tessextent</code></td>
+<td>Make a tessar from four series, and read series, peaks and extents back out of one</td>
+</tr>
+<tr>
+<td><code>sync</code>, <code>window</code></td>
+<td>Act on a tessar's domain axis, as on a series'</td>
+</tr>
+<tr>
+<td><code>Tessar</code> in the helpers</td>
+<td><code>signals.tessar(values, axes)</code> in Python (a NumPy array keeps its axis order) and <code>tessar(values, axes)</code> in Julia</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tessar">Tessar (26.b.0.1.9.3)</h3>
+<p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
+<pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
+ "values": [[[[null, 1.0, …]]]]}</code></pre>
+<p>Its type is <code>tessar::float</code> or <code>tessar::complex</code> (complex values are kept as <code>{"re", "im"}</code>, as elsewhere). Axis names follow the rules for a series domain, so they can't be type words, and <code>units</code> is optional. A tessar holds at most 1,000,000 cells, and a larger one is refused with a message saying so. Its .sig is plain JSON; a NumPy sidecar for larger arrays is planned.</p>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>series2tess(a, b, c, d)</code></td>
+<td>The outer product of four real or complex series: each cell is the product of their values, and their domains name the axes. <code>a</code>'s domain comes first and becomes the tessar's domain</td>
+</tr>
+<tr>
+<td><code>tess2series(t, axis)</code></td>
+<td>A series along one axis, each point the strongest cell (largest magnitude) across the other three</td>
+</tr>
+<tr>
+<td><code>tess2series(t, axis, at)</code></td>
+<td>The line along one axis through the cells nearest <code>at</code>, the other three axes' coordinates in order</td>
+</tr>
+<tr>
+<td><code>tesspeak(t, axis)</code></td>
+<td>The strongest cell's coordinate on an axis; <code>null</code> if every cell is empty</td>
+</tr>
+<tr>
+<td><code>tessextent(t, axis)</code></td>
+<td><code>[lo, hi]</code>: how far the occupied cells reach on an axis, to their edges (<code>[null, null]</code> if none). <code>{tessextent(t, "distance")}</code> makes it a range. It spans every occupied cell, so two targets give one extent covering both</td>
+</tr>
+</tbody>
+</table>
+<p>An axis is named in text (<code>"doppler"</code>) or by index, from 0. Any 4-D vector can be used where a tessar is expected, with axes named <code>axis0</code> to <code>axis3</code> and coordinates counting from 0: <code>let tessar::float:: t = v</code>. A tessar converts back to its cells: <code>let vector::vector::vector::vector::float:: v = t</code>. <code>sync</code> scales the domain axis' coordinates, and a module's <code>window</code> counts its length.</p>
 <h3 id="whats-new">What's new in 26.b.0.1.9</h3>
 <p>Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):</p>
 <table>

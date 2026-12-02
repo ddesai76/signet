@@ -72,7 +72,7 @@ _KEYWORDS = {"let", "where", "connect", "if", "then", "else", "end", "and", "or"
              "elseif", "while", "per", "last"}          # while and per are reserved for a future version
 _MAX_NEST = 32                  # deepest vector of vectors that can be written
 _TYPE_WORDS = {"int", "float", "real", "num", "bool", "text", "complex", "vector", "series", "bus", "hex", "stream", "tuple",
-               "range", "bits", "fixed", "quaternion", "units", "hypercomplex"}      # fixed and units are reserved for a future version
+               "range", "bits", "fixed", "quaternion", "units", "hypercomplex", "tessar"}      # fixed and units are reserved for a future version
 _RESERVED_PORTS = {"write", "series", "stream", "sta", "lta", "lle", "lla"}
 _AFFIX = {"sta": "ex", "lta": "ab", "lle": "ad"}      # Finnish case endings and the Latin prefixes they stand for
 _SIG_TOKEN = re.compile(r"""
@@ -1214,9 +1214,10 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
         if e[0] == "call" and e[1] in _FNARGS:
             return check_builtin(e, line)
         if e[0] == "call" and e[1] in _MATH:
-            if len(e) - 2 != _MATH[e[1]]:
-                n = _MATH[e[1]]
-                errors.append(f"line {line}: {e[1]} takes {n} value{'s' * (n != 1)}, got {len(e) - 2}")
+            n = _MATH[e[1]]
+            if len(e) - 2 not in (n if isinstance(n, tuple) else (n,)):       # (2, 3): either
+                many = " or ".join(map(str, n)) if isinstance(n, tuple) else str(n)
+                errors.append(f"line {line}: {e[1]} takes {many} value{'s' * (n != 1)}, got {len(e) - 2}")
             for a in e[2:]:
                 check(a, line)
             return
@@ -1384,6 +1385,162 @@ def _series_parts(v):
     return dom.lower(), kind
 
 
+_TESS_MAX = 1_000_000          # cells in one tessar, kept in its .sig; larger ones wait for a .npy sidecar
+
+
+def _tessar_parts(v):
+    """(axis names, kind) of a valid tessar, kind "float" or "complex", or None. The first axis is its domain."""
+    if not isinstance(v, dict) or set(v) != {"axes", "values"} or not isinstance(v["axes"], list) or len(v["axes"]) != 4:
+        return None
+    vals = v["values"]
+    if isinstance(vals, list):
+        kind, shape = "float", _real_array(vals, 4)
+    elif _complex_depth(vals) == 4:
+        kind, shape = "complex", _real_array(vals["re"], 4)
+    else:
+        return None
+    if shape is None or len(shape) != 4:
+        return None
+    names = []
+    for a, n in zip(v["axes"], shape):
+        if not (isinstance(a, dict) and {"name", "coords"} <= set(a) <= {"name", "coords", "units"}
+                and isinstance(a["name"], str) and _PARAM_NAME.match(a["name"]) and a["name"].lower() not in _TYPE_WORDS
+                and isinstance(a.get("units", ""), str) and isinstance(a["coords"], list) and len(a["coords"]) == n
+                and all(_is_num(e) and math.isfinite(e) for e in a["coords"])):
+            return None
+        names.append(a["name"].lower())
+    return (names, kind) if len(set(names)) == 4 else None
+
+
+def _tess_cap(n: int, line: int) -> None:
+    if n > _TESS_MAX:
+        raise SignalError(line, f"a tessar holds at most {_TESS_MAX:,} cells, got {n:,} (larger ones need a .npy sidecar, "
+                                "which isn't supported yet)")
+
+
+def _reshape(flat: list, shape) -> list:
+    if len(shape) == 1:
+        return list(flat)
+    k = len(flat) // shape[0]
+    return [_reshape(flat[i * k:(i + 1) * k], shape[1:]) for i in range(shape[0])]
+
+
+def _tess_cells(v: dict) -> tuple:
+    """(shape, flat cells) of a tessar, row-major; a cell is a float, a complex or None."""
+    vals = v["values"]
+    flat = lambda a: [x for p in a for q in p for r in q for x in r]
+    if isinstance(vals, dict):
+        cells = [None if a is None or b is None else complex(a, b) for a, b in zip(flat(vals["re"]), flat(vals["im"]))]
+        return _real_array(vals["re"], 4), cells
+    return _real_array(vals, 4), flat(vals)
+
+
+def _tess_value(axes: list, shape, cells: list) -> dict:
+    """A tessar value from its axes and flat cells; complex if any cell is."""
+    if any(isinstance(c, complex) for c in cells):
+        part = lambda f: _reshape([None if c is None else f(complex(c)) for c in cells], shape)
+        return {"axes": axes, "values": {"re": part(lambda c: c.real), "im": part(lambda c: c.imag)}}
+    return {"axes": axes, "values": _reshape(cells, shape)}
+
+
+def _as_tessar(sv: _SV, line: int, who: str) -> dict:
+    """A tessar value from a tessar or a 4-D vector (axes axis0 to axis3, indexed from 0)."""
+    v = sv.value
+    if not sv.file and _tessar_parts(v):
+        return v
+    shape = None if sv.file else _real_array(v, 4) if isinstance(v, list) else \
+        _real_array(v["re"], 4) if _complex_depth(v) == 4 else None
+    if not shape or len(shape) != 4 or 0 in shape:
+        raise SignalError(line, f"{who} takes a tessar or a 4-D vector, got {_show_type(sv)}")
+    _tess_cap(math.prod(shape), line)
+    return {"axes": [{"name": f"axis{i}", "coords": list(range(n))} for i, n in enumerate(shape)], "values": v}
+
+
+def _tess_axis(v: dict, sv: _SV, line: int, who: str) -> int:
+    """The axis an argument names: its name as text, or its index 0 to 3."""
+    names = _tessar_parts(v)[0]
+    if not sv.file and type(sv.value) is int and 0 <= sv.value <= 3:
+        return sv.value
+    if not sv.file and isinstance(sv.value, str) and sv.value.lower() in names:
+        return names.index(sv.value.lower())
+    raise SignalError(line, f"{who}: no axis {_show_value(sv) if not sv.file else _show_type(sv)}; this tessar has {', '.join(names)}")
+
+
+def _strength(c) -> float:
+    return -1.0 if c is None or (isinstance(c, float) and math.isnan(c)) else abs(c)
+
+
+def _tessar_fn(name, args, line, ctx=None) -> _SV:
+    """series2tess(a, b, c, d): the outer product of four series, their domains its axes, a's first (the domain).
+    tess2series(t, axis): the strongest cell along an axis; tess2series(t, axis, at): the line through the cells
+    nearest at, the other three axes' coordinates in order. tesspeak(t, axis): the strongest cell's coordinate on
+    an axis. tessextent(t, axis): [lo, hi], the occupied cells' extent on an axis, to their edges ([null, null] if none)."""
+    if name == "series2tess":
+        axes, rows = [], []
+        for sv in args:
+            p = None if sv.file else _series_parts(sv.value)
+            if not p or p[1] == "quaternion":
+                raise SignalError(line, f"series2tess takes four float or complex series, got {_show_type(sv)}")
+            vals = sv.value["values"]
+            rows.append([None if a is None or b is None else complex(a, b) for a, b in zip(vals["re"], vals["im"])]
+                        if isinstance(vals, dict) else list(vals))
+            axes.append({"name": p[0], "coords": _series_x(sv.value)})
+        if len({a["name"] for a in axes}) != 4:
+            raise SignalError(line, f"series2tess needs four different domains, got {', '.join(a['name'] for a in axes)}")
+        shape = tuple(len(r) for r in rows)
+        _tess_cap(math.prod(shape), line)
+        cells = []
+        for a in rows[0]:
+            for b in rows[1]:
+                ab = None if a is None or b is None else a * b
+                for c in rows[2]:
+                    abc = None if ab is None or c is None else ab * c
+                    cells += [None if abc is None or d is None else abc * d for d in rows[3]]
+        v = _tess_value(axes, shape, cells)
+        return _SV(v, infer_type(v))
+    v = _as_tessar(args[0], line, name)
+    i = _tess_axis(v, args[1], line, name)
+    shape, cells = _tess_cells(v)
+    ax = v["axes"][i]
+    stride = math.prod(shape[i + 1:])
+    if name == "tess2series" and len(args) == 3:
+        at = args[2]
+        others = [k for k in range(4) if k != i]
+        if at.file or not isinstance(at.value, list) or len(at.value) != 3 or not all(_is_num(e) for e in at.value):
+            raise SignalError(line, f"tess2series: at is the other three axes' coordinates "
+                                    f"({', '.join(v['axes'][k]['name'] for k in others)}), got {_show_type(at)}")
+        base = 0
+        for k, x in zip(others, at.value):
+            c = v["axes"][k]["coords"]
+            base += min(range(len(c)), key=lambda j: abs(c[j] - x)) * math.prod(shape[k + 1:])
+        line_cells = [cells[base + j * stride] for j in range(shape[i])]
+    else:
+        best = [None] * shape[i]
+        for n, c in enumerate(cells):
+            j = (n // stride) % shape[i]
+            if _strength(c) > _strength(best[j]):
+                best[j] = c
+        line_cells = best
+    if name == "tess2series":
+        vals = line_cells
+        if any(isinstance(c, complex) for c in vals):
+            vals = {"re": [None if c is None else c.real for c in vals], "im": [None if c is None else c.imag for c in vals]}
+        s = {"domain": ax["name"].lower(), "x": list(ax["coords"]), "values": vals}
+        return _SV(s, infer_type(s))
+    occupied = [j for j, c in enumerate(line_cells) if _strength(c) >= 0]
+    if name == "tesspeak":
+        if not occupied:
+            return _SV(None, "float")
+        return _SV(float(ax["coords"][max(occupied, key=lambda j: _strength(line_cells[j]))]), "float")
+    if not occupied:                       # tessextent
+        return _SV([None, None], "vector::float")
+    c = ax["coords"]
+    edge = lambda j, s: (c[j] + c[j + s]) / 2 if 0 <= j + s < len(c) else \
+        c[j] + (c[j] - c[j - s]) / 2 if len(c) > 1 else c[j] + s / 2      # midway to the neighbour; past the ends, as far
+    lo, hi = sorted((edge(occupied[0], -1), edge(occupied[-1], 1)))
+    return _SV([float(lo), float(hi)], "vector::float")
+
+
 def _is_bus(v) -> bool:
     return isinstance(v, dict) and bool(v) and all(isinstance(e, dict) and "value" in e for e in v.values())
 
@@ -1414,6 +1571,9 @@ def infer_type(v) -> str:
         s = _series_parts(v)
         if s:
             return f"series::{s[0]}::{s[1]}"
+        t = _tessar_parts(v)
+        if t:
+            return f"tessar::{t[1]}"
         if _stream_paths(v) is not None:
             return "stream"
         return "bus" if _is_bus(v) else ""
@@ -1494,6 +1654,9 @@ def type_ok(words, sv: _SV) -> bool:
             elif r.lower() != s[0]:
                 return False
         return True
+    if w == "tessar":
+        t = _tessar_parts(v)
+        return bool(t) and all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t[1] for r in rest)
     return False                       # a file extension, but not a file
 
 
@@ -1555,6 +1718,12 @@ def _typed(words, sv: _SV, line: int) -> _SV:
         return _SV(Hex(sv.value), "hex", sv.source)
     if words == ["tuple"] and isinstance(sv.value, list) and not sv.file and sv.type.count("::") <= 1:
         return _SV(sv.value, "tuple", sv.source)
+    if words[:1] == ["tessar"] and not sv.file and not _tessar_parts(sv.value) and (isinstance(sv.value, (list, dict))):
+        sv = _SV(_as_tessar(sv, line, "::".join(words)), "", sv.source)      # a 4-D vector, with indexed axes
+    if words[:1] == ["tessar"] and _tessar_parts(sv.value):
+        _tess_cap(math.prod(_tess_cells(sv.value)[0]), line)
+    if words[:4] == ["vector"] * 4 and not sv.file and _tessar_parts(sv.value):
+        sv = _SV(sv.value["values"], "", sv.source)                            # a tessar's cells, as a 4-D vector
     if not type_ok(words, sv):
         raise SignalError(line, f"expected {'::'.join(words)}, got {_show_type(sv)}")
     return sv if sv.type else _SV(sv.value, "::".join(words), sv.source, sv.file)
@@ -2417,13 +2586,15 @@ def _base(name, args, line, ctx=None) -> _SV:
 _DISPATCH = {"text2num": _text2num, "num2text": _num2text, "base": _base, "versor": _quat_fn, "quat2ang": _quat_fn, "ang2quat": _quat_fn, "saturate": _saturate, "excess": _excess, "quantize": _quantize, "hamming": _hamming,
          "min": _extreme, "max": _extreme, "argmin": _extreme, "argmax": _extreme,
          "sum": _reduce, "product": _reduce, "mean": _reduce, "std": _reduce, "rms": _reduce, "norm": _reduce,
-         "sort": _sort, "length": _length, "size": _length, "dot": _dot, "cross": _dot, "transpose": _transpose}
+         "sort": _sort, "length": _length, "size": _length, "dot": _dot, "cross": _dot, "transpose": _transpose,
+         "series2tess": _tessar_fn, "tess2series": _tessar_fn, "tesspeak": _tessar_fn, "tessextent": _tessar_fn}
 
 _TRIG = ("sin", "cos", "tan", "asin", "acos", "atan")
 _ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG     # one value in, one out: map and warp can use them too
 _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}     # built-in maths, and their argument counts
 _MATH.update({n: 1 for n in _TRIG})
-_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross") else 3 if n in ("base", "ang2quat") else 1) for n in _DISPATCH})
+_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "tesspeak", "tessextent") else 3 if n in ("base", "ang2quat")
+                  else 4 if n == "series2tess" else (2, 3) if n == "tess2series" else 1) for n in _DISPATCH})
 _NO_STREAMS = "a function can't read streams: sample or freeze the stream first and pass in the value"
 _FUTURE = ()                    # built-ins reserved for a future version
 _LISTEN = {"input": ": listen(...) asks for a value",     # the old name, before a port could be called input
@@ -3295,9 +3466,11 @@ def _elements(sv: _SV, line: int):
 
 
 def _scale_axis(v: dict, k: float) -> dict:
-    """A series with its domain axis multiplied by k (celerity: sync and celerity(module, n)); values unchanged."""
+    """A series or tessar with its domain axis multiplied by k (celerity: sync and celerity(module, n)); values unchanged."""
     new = dict(v)
-    if "x" in v:
+    if "axes" in v:                    # a tessar: its first axis is the domain
+        new["axes"] = [dict(v["axes"][0], coords=[x * k for x in v["axes"][0]["coords"]])] + v["axes"][1:]
+    elif "x" in v:
         new["x"] = [x * k for x in v["x"]]
     else:
         new["start"], new["step"] = v["start"] * k, v["step"] * k
@@ -3750,10 +3923,10 @@ class _Exec:
         if synced:
             if cs is None or cd is None:
                 raise SignalError(line, f"sync: {mod if cs is None else dst} has no celerity; set one with celerity(...)")
-            if not _series_parts(sv.value):
-                raise SignalError(line, f"sync works on a series, got {_show_type(sv)}")
+            if not (_series_parts(sv.value) or _tessar_parts(sv.value)):
+                raise SignalError(line, f"sync works on a series or a tessar, got {_show_type(sv)}")
             return dataclasses.replace(sv, value=_scale_axis(sv.value, cs / cd), source=f"line {line}: sync of {_bang(src[1])}")
-        if cs is not None and cd is not None and cs != cd and _series_parts(sv.value) and line not in self._warned:
+        if cs is not None and cd is not None and cs != cd and (_series_parts(sv.value) or _tessar_parts(sv.value)) and line not in self._warned:
             self._warned.add(line)
             text = f"line {line}: warning: {_bang(src[1])} goes from {mod} ({cs:g}) to {dst} ({cd:g}) without sync"
             if self.seq is not None:
@@ -4484,10 +4657,10 @@ def module_env(env: dict, prefix: str, module: str, inputs_path: str = "", celer
 _PY_HELPER = r'''# signet:  SIGNALS FOR MODULES; put on PYTHONPATH by Signet or Starfire
 import collections, json, math, os, re, time
 
-__all__ = ["signals", "Series", "Bus", "Stream", "Quaternion"]
+__all__ = ["signals", "Series", "Tessar", "Bus", "Stream", "Quaternion"]
 _PORT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _WORDS = {"int", "float", "num", "bool", "text", "complex", "vector", "series", "bus", "stream", "tuple", "bits", "range",
-          "quaternion", "hypercomplex"}
+          "quaternion", "hypercomplex", "tessar"}
 _QPARTS = ("w", "x", "y", "z")
 
 
@@ -4585,6 +4758,46 @@ class Series:
 
     def __repr__(self):
         return f"Series(domain={self.domain!r}, n={len(self.values)})"
+
+
+class Tessar:
+    """A dense 4-D array with named axes, the first its domain: values[i][j][k][l], None or NaN an empty cell.
+    axes: four (name, coords) or (name, coords, units), or dicts with those keys. A numpy array keeps its axis order."""
+
+    def __init__(self, values, axes):
+        if hasattr(values, "tolist"):
+            values = values.tolist()
+        self.axes = []
+        for a in axes:
+            a = dict(a) if isinstance(a, dict) else dict(zip(("name", "coords", "units"), a))
+            name = a.get("name")
+            if not isinstance(name, str) or not _PORT.match(name) or name.lower() in _WORDS:
+                raise ValueError(f"bad tessar axis name {name!r}")
+            e = {"name": name.lower(), "coords": [float(c) for c in _plain(a["coords"])]}
+            if a.get("units"):
+                e["units"] = str(a["units"])
+            self.axes.append(e)
+        if len(self.axes) != 4 or len({a["name"] for a in self.axes}) != 4:
+            raise ValueError("a tessar has four axes with different names")
+        self._js = _out(values)
+        self.shape = _real(self._js["re"] if isinstance(self._js, dict) else self._js, 4)
+        want = tuple(len(a["coords"]) for a in self.axes)
+        if self.shape != want:
+            raise ValueError(f"tessar values must be 4-D and shaped like its axes, {want}")
+        if math.prod(want) > 1_000_000:
+            raise ValueError(f"a tessar holds at most 1,000,000 cells, got {math.prod(want):,}")
+        self.values, self.domain = values, self.axes[0]["name"]
+        self.names = [a["name"] for a in self.axes]
+
+    def coords(self, axis):
+        """An axis' coordinates, by name or index."""
+        return self.axes[axis if isinstance(axis, int) else self.names.index(axis.lower())]["coords"]
+
+    def _json(self):
+        return {"axes": self.axes, "values": self._js}
+
+    def __repr__(self):
+        return f"Tessar(axes={self.names}, shape={self.shape})"
 
 
 class Stream:
@@ -4728,7 +4941,7 @@ def _part(v, f):
 
 def _out(v):
     # A Python value as JSON: NaN/None -> null, complex -> {"re", "im"}.
-    if isinstance(v, Series):
+    if isinstance(v, (Series, Tessar)):
         return v._json()
     if not isinstance(v, Quaternion):
         v = _plain(v)
@@ -4793,6 +5006,12 @@ def _series(v):
     return (v["domain"].lower(), kind) if kind else None
 
 
+def _tessar(v):
+    if not (isinstance(v, dict) and set(v) == {"axes", "values"} and isinstance(v["axes"], list) and len(v["axes"]) == 4):
+        return None
+    return "complex" if _cdepth(v["values"]) == 4 else "float" if _real(v["values"], 4) is not None else None
+
+
 def _infer(v):
     if type(v) is bool:
         return "bool"
@@ -4803,9 +5022,9 @@ def _infer(v):
     if isinstance(v, str):
         return "text"
     if isinstance(v, dict):
-        d, q, s = _cdepth(v), _qdepth(v), _series(v)
+        d, q, s, t = _cdepth(v), _qdepth(v), _series(v), _tessar(v)
         return "vector::" * d + "complex" if d is not None else "vector::" * q + "quaternion" if q is not None \
-            else f"series::{s[0]}::{s[1]}" if s else ""
+            else f"series::{s[0]}::{s[1]}" if s else f"tessar::{t}" if t else ""
     if isinstance(v, list):
         inner = {_infer(e) for e in v}
         if inner and inner <= {"int", "float"}:
@@ -4858,6 +5077,9 @@ def _ok(words, v):
         s = _series(v)
         return bool(s) and all(r == "hypercomplex" or r == "num" and s[1] != "quaternion" or ((r if r != "real" else "float") == s[1])
                                if r in ("float", "real", "complex", "num", "quaternion", "hypercomplex") else r.lower() == s[0] for r in rest)
+    if w == "tessar":
+        t = _tessar(v)
+        return bool(t) and all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t for r in rest)
     return False
 
 
@@ -4895,6 +5117,9 @@ def _in(entry):
             return Series(vals, v["domain"], x=v["x"])
         s = Series(vals, v["domain"], start=v["start"], step=v["step"])
         return s
+    if words[:1] == ["tessar"] and isinstance(v, dict):
+        vals = v["values"]
+        return Tessar(_cplx(vals["re"], vals["im"]) if isinstance(vals, dict) else _nan(vals), v["axes"])
     if _qdepth(v) is not None:
         return _quats(v)
     if ("complex" in words or "hypercomplex" in words) and isinstance(v, dict):
@@ -4928,7 +5153,7 @@ class _Signals:
 
     def write(self, port, value, type=None):
         """Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given."""
-        if not _PORT.match(port) or port in ("write", "series", "stream"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar"):
             raise ValueError(f"{port!r} can't be a port name")
         js = _out(value)
         if type:
@@ -4960,10 +5185,14 @@ class _Signals:
         """A series to write: signals.out = signals.series(v, domain="time", start=0.0, step=0.1)."""
         return Series(values, domain, x=x, start=start, step=step)
 
+    def tessar(self, values, axes):
+        """A tessar to write: signals.out = signals.tessar(v, [("distance", r, "m"), ("azimuth", az, "deg"), ...])."""
+        return Tessar(values, axes)
+
     def stream(self, port, domain="time", window=1024):
         """An output stream, <prefix>-<module>.<port>.sig: out = signals.stream("volts"); out.write(t, v).
         It keeps the last `window` samples; Signet stamps it when the module ends."""
-        if not _PORT.match(port) or port in ("write", "series", "stream"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar"):
             raise ValueError(f"{port!r} can't be a port name")
         if not isinstance(domain, str) or not _PORT.match(domain) or domain.lower() in _WORDS:
             raise ValueError(f"bad stream domain {domain!r}")
@@ -4980,7 +5209,7 @@ signals = _Signals()
 _JL_HELPER = r'''# Signet.jl:  SIGNALS FOR MODULES; needs JSON (or JSON3), put on JULIA_LOAD_PATH by Signet or Starfire
 module Signet
 
-export signals, series, Series, stream, Stream, StreamIn, sample, samples, ended
+export signals, series, Series, tessar, Tessar, stream, Stream, StreamIn, sample, samples, ended
 
 const PORT = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
@@ -5014,6 +5243,34 @@ function series(values::AbstractVector; domain::AbstractString, x=nothing, start
     xs = [Float64(start) + (i - 1) * Float64(step) for i in 1:length(values)]
     Series(lowercase(domain), xs, collect(values), Float64(start), Float64(step))
 end
+
+# A dense 4-D array with named axes, the first its domain: values[i, j, k, l], NaN an empty cell.
+struct Tessar
+    axes::Vector{Dict{String,Any}}
+    values::Array{<:Number,4}
+end
+
+# axes: four (name, coords) or (name, coords, units), or Dicts with those keys
+function tessar(values::AbstractArray{<:Number,4}, spec)
+    ax = Dict{String,Any}[]
+    for a in spec
+        d = a isa AbstractDict ? Dict{String,Any}(string(k) => e for (k, e) in a) : Dict{String,Any}(zip(("name", "coords", "units"), a))
+        name = string(d["name"])
+        occursin(PORT, name) || error("bad tessar axis name $name")
+        e = Dict{String,Any}("name" => lowercase(name), "coords" => Float64.(collect(d["coords"])))
+        isempty(string(get(d, "units", ""))) || (e["units"] = string(d["units"]))
+        push!(ax, e)
+    end
+    (length(ax) == 4 && length(unique(a["name"] for a in ax)) == 4) || error("a tessar has four axes with different names")
+    size(values) == Tuple(length(a["coords"]) for a in ax) || error("tessar values must be shaped like its axes")
+    length(values) <= 1_000_000 || error("a tessar holds at most 1,000,000 cells, got $(length(values))")
+    Tessar(ax, collect(values))
+end
+
+# Nested JSON lists, values[i][j][k][l], as a 4-D array; null -> NaN
+tessarray(n) = [n[i][j][k][l] === nothing ? NaN : Float64(n[i][j][k][l])
+                for i in 1:length(n), j in 1:length(n[1]), k in 1:length(n[1][1]), l in 1:length(n[1][1][1])]
+nest(f, A) = Any[Any[Any[Any[f(A[i, j, k, l]) for l in axes(A, 4)] for k in axes(A, 3)] for j in axes(A, 2)] for i in axes(A, 1)]
 
 struct Signals end
 const signals = Signals()
@@ -5072,6 +5329,9 @@ function invalue(v, t::AbstractString)
                v["values"] isa Dict ? cplx(v["values"]["re"], v["values"]["im"]) : nan(v["values"])
         haskey(v, "x") && return series(vals; domain=v["domain"], x=v["x"])
         return series(vals; domain=v["domain"], start=v["start"], step=v["step"])
+    elseif !isempty(words) && words[1] == "tessar" && v isa Dict
+        vals = v["values"]
+        return tessar(vals isa Dict ? complex.(tessarray(vals["re"]), tessarray(vals["im"])) : tessarray(vals), v["axes"])
     elseif !isempty(words) && words[1] == "range" && v isa Dict
         return (v["lo"], v["hi"])
     elseif !isempty(words) && words[1] == "stream" && v isa Dict
@@ -5165,6 +5425,8 @@ jsonable(v::Series) = begin
     end
     d
 end
+jsonable(v::Tessar) = Dict{String,Any}("axes" => v.axes, "values" => (eltype(v.values) <: Complex ?
+    Dict("re" => nest(c -> jsonable(real(c)), v.values), "im" => nest(c -> jsonable(imag(c)), v.values)) : nest(jsonable, v.values)))
 jsonable(v::AbstractFloat) = isfinite(v) ? v : nothing
 jsonable(v::Complex) = Dict("re" => jsonable(real(v)), "im" => jsonable(imag(v)))
 jsonable(v::AbstractVector{<:Complex}) = Dict("re" => jsonable(real.(v)), "im" => jsonable(imag.(v)))
@@ -5191,6 +5453,7 @@ function infer(v)
         d = qdepth(v)
         d >= 0 && return "vector::"^d * "quaternion"
         haskey(v, "domain") && return "series::$(v["domain"])::" * seriestype(v)
+        haskey(v, "axes") && return "tessar::" * (v["values"] isa AbstractDict ? "complex" : "float")
         return ""
     end
     if v isa AbstractVector
@@ -5223,12 +5486,17 @@ function ok(words, v)
         kind = seriestype(v)
         return all(r -> r in ("float", "complex", "quaternion") ? r == kind : r == "hypercomplex" || lowercase(r) == v["domain"], rest)
     end
+    if w == "tessar"
+        v isa AbstractDict && haskey(v, "axes") || return false
+        kind = v["values"] isa AbstractDict ? "complex" : "float"
+        return all(r -> r in ("float", "complex") ? r == kind : r in ("num", "hypercomplex"), rest)
+    end
     false
 end
 
 # Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given.
 function Base.write(::Signals, port::AbstractString, v, type::AbstractString="")
-    (occursin(PORT, port) && !(port in ("write", "series"))) || error("$port can't be a port name")
+    (occursin(PORT, port) && !(port in ("write", "series", "tessar"))) || error("$port can't be a port name")
     js = jsonable(v)
     if !isempty(type)
         words = filter(!isempty, split(type, "::"))
@@ -5271,7 +5539,7 @@ mutable struct Stream
 end
 
 function stream(port::AbstractString; domain::AbstractString="time", window::Integer=1024)
-    (occursin(PORT, port) && !(port in ("write", "series", "stream"))) || error("$port can't be a port name")
+    (occursin(PORT, port) && !(port in ("write", "series", "stream", "tessar"))) || error("$port can't be a port name")
     occursin(PORT, domain) || error("bad stream domain $domain")
     window > 0 || error("a stream's window must be above 0")
     Stream(port, lowercase(domain), window, 0, "", Float64[], ComplexF64[])
@@ -11200,9 +11468,9 @@ _HELPER_MODULE = None
 
 def __getattr__(name):
     # A module in the same folder as signet.py imports this file rather than the helper package,
-    # so `from signet import signals` (and Series, Bus, Quaternion, celerity) is answered with the same helper.
+    # so `from signet import signals` (and Series, Tessar, Bus, Quaternion, celerity) is answered with the same helper.
     global _HELPER_MODULE
-    if name in ("signals", "Series", "Bus", "Stream", "Quaternion", "celerity"):
+    if name in ("signals", "Series", "Tessar", "Bus", "Stream", "Quaternion", "celerity"):
         if _HELPER_MODULE is None:
             import types
             _HELPER_MODULE = types.ModuleType("signet_helper")
