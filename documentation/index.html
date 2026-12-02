@@ -22,7 +22,7 @@
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
-<li class="l3"><a href="#whats-new-0193">What's new in 26.b.0.1.9.3</a></li>
+<li class="l3"><a href="#whats-new-0194">What's new in 26.b.0.1.9.4</a></li>
 <li class="l3"><a href="#tessar">Tessar</a></li>
 <li class="l3"><a href="#whats-new">What's new in 26.b.0.1.9</a></li>
 <li class="l3"><a href="#celerity-and-window">Celerity and window</a></li>
@@ -164,7 +164,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
-<h3 id="whats-new-0193">What's new in 26.b.0.1.9.3</h3>
+<h3 id="whats-new-0194">What's new in 26.b.0.1.9.4</h3>
 <table>
 <thead>
 <tr>
@@ -178,8 +178,12 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <td>A dense 4-D array with named axes; <code>tessar</code> is now a type word. See <a href="#tessar">Tessar</a></td>
 </tr>
 <tr>
-<td><code>series2tess</code>, <code>tess2series</code>, <code>tesspeak</code>, <code>tessextent</code></td>
-<td>Make a tessar from four series, and read series, peaks and extents back out of one</td>
+<td><code>series2tess</code>, <code>tess2series</code></td>
+<td>Make a tessar from four series, and read a series back out of one</td>
+</tr>
+<tr>
+<td><code>peak</code>, <code>support</code>, <code>signature</code></td>
+<td>A tessar's strongest cell, the reach of its occupied cells, and those cells' values cropped to their bounding hypercuboid</td>
 </tr>
 <tr>
 <td><code>sync</code>, <code>window</code></td>
@@ -191,7 +195,8 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tr>
 </tbody>
 </table>
-<h3 id="tessar">Tessar (26.b.0.1.9.3)</h3>
+<p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. For now they work on tessars only; series and vectors are planned.</p>
+<h3 id="tessar">Tessar (26.b.0.1.9.4)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
  "values": [[[[null, 1.0, …]]]]}</code></pre>
@@ -217,16 +222,24 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <td>The line along one axis through the cells nearest <code>at</code>, the other three axes' coordinates in order</td>
 </tr>
 <tr>
-<td><code>tesspeak(t, axis)</code></td>
+<td><code>peak(t, axis)</code></td>
 <td>The strongest cell's coordinate on an axis; <code>null</code> if every cell is empty</td>
 </tr>
 <tr>
-<td><code>tessextent(t, axis)</code></td>
-<td><code>[lo, hi]</code>: how far the occupied cells reach on an axis, to their edges (<code>[null, null]</code> if none). <code>{tessextent(t, "distance")}</code> makes it a range. It spans every occupied cell, so two targets give one extent covering both</td>
+<td><code>support(t, axis)</code></td>
+<td><code>[lo, hi]</code>: how far the occupied cells reach on an axis, to their edges (<code>[null, null]</code> if none). <code>{support(t, "distance")}</code> makes it a range. Strictly, the support is the set of occupied cells, and this is the interval its projection onto the axis covers</td>
+</tr>
+<tr>
+<td><code>support(t)</code></td>
+<td>The same for every axis: a 4 &times; 2 matrix, row <em>k</em> axis <em>k</em>'s <code>[lo, hi]</code>, so <code>support(t)[0, 0]</code> is the domain's low edge. This is the bounding hypercuboid, as coordinates</td>
+</tr>
+<tr>
+<td><code>signature(t)</code></td>
+<td>The signal itself: the occupied cells' values cropped to their bounding hypercuboid, as a tessar with each axis' name, units and kept coordinates. <code>null</code> if every cell is empty</td>
 </tr>
 </tbody>
 </table>
-<p>An axis is named in text (<code>"doppler"</code>) or by index, from 0. Any 4-D vector can be used where a tessar is expected, with axes named <code>axis0</code> to <code>axis3</code> and coordinates counting from 0: <code>let tessar::float:: t = v</code>. A tessar converts back to its cells: <code>let vector::vector::vector::vector::float:: v = t</code>. <code>sync</code> scales the domain axis' coordinates, and a module's <code>window</code> counts its length.</p>
+<p>An axis is named in text (<code>"doppler"</code>) or by index, from 0. <code>support</code> and <code>signature</code> cover every occupied cell, so a tessar holding two targets gives one support and one signature spanning both. Any 4-D vector can be used where a tessar is expected, with axes named <code>axis0</code> to <code>axis3</code> and coordinates counting from 0: <code>let tessar::float:: t = v</code>. A tessar converts back to its cells: <code>let vector::vector::vector::vector::float:: v = t</code>. Either way, cell <em>(i, j, k, l)</em> is <code>v[i, j, k, l]</code>, and <code>size(v)</code> lists the axes in order (a tessar's .sig nests its values axis 0 outermost, while a vector is kept column by column). <code>sync</code> scales the domain axis' coordinates, and a module's <code>window</code> counts its length.</p>
 <h3 id="whats-new">What's new in 26.b.0.1.9</h3>
 <p>Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):</p>
 <table>

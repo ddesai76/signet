@@ -3,7 +3,7 @@
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-12-02
-# VERSION:        0.1.9.3
+# VERSION:        0.1.9.4
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -509,7 +509,7 @@ if shutil.which('julia'):
 else:
     results.append(('0.1.9 Julia helper with JSON and JSON3', None, 'julia not installed')); print('SKIP 0.1.9 Julia helper with JSON and JSON3 (julia not installed)')
 
-# ======== 26.b.0.1.9.3 additions: not in the book's first edition (tessar) ========
+# ======== 26.b.0.1.9.4 additions: not in the book's first edition (tessar) ========
 TSRC = ('# signet: out a, out b, out c, out d\nfrom signet import signals\n'
         'signals.a = signals.series([0.0, 1.0, 3.0, 2.0], domain="distance", x=[10, 20, 30, 40])\n'
         'signals.b = signals.series([1.0, 2.0, None], domain="azimuth", x=[-10, 0, 10])\n'
@@ -525,52 +525,73 @@ TUSE = ('# signet: celerity 50, in tessar::float::t, out float::d0, out text::na
 d = folder(extra=[('src.py', TSRC), ('perc.py', TPERC), ('use.py', TUSE),
                   ('small.py', TUSE.replace('celerity 50, in', 'window 2, in')),
                   ('f.sg', 'run(src)\nlet t = series2tess(src.a!, src.b!, src.c!, src.d!)\n'
-                           'echo(tesspeak(t, "distance"), tesspeak(t, "doppler"), tesspeak(t, 1))\n'
-                           'echo(tessextent(t, "distance"), tessextent(t, "azimuth"))\necho(tess2series(t, "distance"))\n'
+                           'echo(peak(t, "distance"), peak(t, "doppler"), peak(t, 1))\n'
+                           'echo(support(t, "distance"), support(t, "azimuth"))\necho(tess2series(t, "distance"))\n'
                            'echo(tess2series(t, "azimuth", [30, 2, 5]))\n'),
                   ('v.sg', 'run(src)\nlet t = series2tess(src.a!, src.b!, src.c!, src.d!)\n'
                            'let vector::vector::vector::vector::float:: v = t\nlet tessar::float:: u = v\n'
-                           'echo(tesspeak(u, "axis0"), tesspeak(v, 0))\n'),
-                  ('x.sg', 'run(src)\necho(tesspeak(series2tess(src.a!, src.b!, src.c!, src.d!), "speed"))\n'),
-                  ('dup.sg', 'run(src)\necho(tesspeak(series2tess(src.a!, src.b!, src.c!, src.c!), 0))\n'),
-                  ('p.sg', 'run(perc)\nlet t = perc.t!\necho(tesspeak(t, "distance"), tessextent(t, "doppler"))\n'
+                           'echo(peak(u, "axis0"), peak(v, 0))\n'),
+                  ('x.sg', 'run(src)\necho(peak(series2tess(src.a!, src.b!, src.c!, src.d!), "speed"))\n'),
+                  ('dup.sg', 'run(src)\necho(peak(series2tess(src.a!, src.b!, src.c!, src.c!), 0))\n'),
+                  ('p.sg', 'run(perc)\nlet t = perc.t!\necho(peak(t, "distance"), support(t, "doppler"))\n'
                            'connect(t, use.t)\nrun(use)\necho(use.d0!, use.names!)\n'),
                   ('s.sg', 'run(perc)\nsync(perc.t!)\nconnect(perc.t!, use.t)\nrun(use)\necho(use.d0!)\n'),
                   ('n.sg', 'run(perc)\nconnect(perc.t!, small.t)\nrun(small)\n')])
 rc, o, e = sh(d, 'python3 signet.py f.sg')
-check('0.1.9.3 series2tess, tesspeak, tessextent, tess2series (profile and line)', rc == 0
+check('0.1.9.4 series2tess, peak, support, tess2series (profile and line)', rc == 0
       and '= 30.0, 5.0, 0.0' in o and '= [5.0, 45.0], [-15.0, 5.0]' in o
       and '{"domain": "distance", "x": [10.0, 20.0, 30.0, 40.0], "values": [0.0, 8.0, 24.0, 16.0]}' in o
       and '{"domain": "azimuth", "x": [-10.0, 0.0, 10.0], "values": [12.0, 24.0, null]}' in o, o + e)
 rc, o, e = sh(d, 'python3 signet.py v.sg')
-check('0.1.9.3 a tessar is a 4-D vector, and a 4-D vector a tessar (axes axis0 to axis3)', rc == 0 and '= 2.0, 2.0' in o, o + e)
+check('0.1.9.4 a tessar is a 4-D vector, and a 4-D vector a tessar (axes axis0 to axis3)', rc == 0 and '= 2.0, 2.0' in o, o + e)
 rc, o, e = sh(d, 'python3 signet.py x.sg')
-check('0.1.9.3 tesspeak: an unknown axis names the axes', 'no axis "speed"; this tessar has distance, azimuth, altitude, doppler' in o + e, o + e)
+check('0.1.9.4 peak: an unknown axis names the axes', 'no axis "speed"; this tessar has distance, azimuth, altitude, doppler' in o + e, o + e)
 rc, o, e = sh(d, 'python3 signet.py dup.sg')
-check('0.1.9.3 series2tess needs four different domains', 'series2tess needs four different domains' in o + e, o + e)
+check('0.1.9.4 series2tess needs four different domains', 'series2tess needs four different domains' in o + e, o + e)
 rc, o, e = sh(d, 'python3 signet.py p.sg')
-check('0.1.9.3 Tessar in Python: written, read by Signet, connected to a module', rc == 0 and '= 20.0, [-15.0, -5.0]' in o
+check('0.1.9.4 Tessar in Python: written, read by Signet, connected to a module', rc == 0 and '= 20.0, [-15.0, -5.0]' in o
       and 'use.d0!, use.names! = 10.0, "distance,azimuth,altitude,doppler"' in o, o + e)
 rc, o, e = sh(d, 'python3 signet.py s.sg')
-check('0.1.9.3 sync warps a tessar\'s domain axis (its first)', rc == 0 and 'use.d0! = 20.0' in o and 'warning' not in e, o + e)
+check('0.1.9.4 sync warps a tessar\'s domain axis (its first)', rc == 0 and 'use.d0! = 20.0' in o and 'warning' not in e, o + e)
 rc, o, e = sh(d, 'python3 signet.py n.sg')
-check('0.1.9.3 window counts a tessar\'s domain axis', rc != 0 and 'small.t holds at most 2 samples, got 3' in o + e, o + e)
-for code, msg in (('echo(tesspeak([1, 2], 0))', 'tesspeak takes a tessar or a 4-D vector, got vector::int'),
+check('0.1.9.4 window counts a tessar\'s domain axis', rc != 0 and 'small.t holds at most 2 samples, got 3' in o + e, o + e)
+for code, msg in (('echo(peak([1, 2], 0))', 'peak takes a tessar or a 4-D vector, got vector::int'),
                   ('echo(tess2series(1))', 'line 1: tess2series takes 2 or 3 values, got 1'),
                   ('echo(series2tess(1, 2, 3))', 'line 1: series2tess takes 4 values, got 3'),
                   ('echo(series2tess(1, 2, 3, 4))', 'series2tess takes four float or complex series, got int')):
     rc, o, e = run_sg(code + '\n')
-    check(f'0.1.9.3 error: {msg}', msg in o + e, o + e)
+    check(f'0.1.9.4 error: {msg}', msg in o + e, o + e)
+TPE = ('# signet: out tessar::float::t, out tessar::float::e\nfrom signet import signals\n'
+       'cells = [[[[2.0 if (i, j, k, l) in ((1, 2, 0, 1), (2, 3, 0, 1)) else None for l in range(5)] for k in range(2)] for j in range(4)] for i in range(3)]\n'
+       f'signals.t = signals.tessar(cells, {TAXES})\nsignals.e = signals.tessar([[[[None] * 5] * 2] * 4] * 3, {TAXES})\n')
+d = folder(extra=[('pe.py', TPE),
+                  ('b.sg', 'run(pe)\nlet b = support(pe.t!)\necho(size(b), b[0, 0], b[0, 1], b[1, 0], b[1, 1], b[3, 0], b[3, 1])\n'
+                           'let vector::vector::vector::vector::float:: v = pe.t!\necho(size(v), v[1, 2, 0, 1], v[2, 3, 0, 1], v[0, 0, 0, 0])\n'),
+                  ('g.sg', 'run(pe)\nlet s = signature(pe.t!)\necho(size(vector::vector::vector::vector::float:: s), support(s, "distance"), peak(s, "doppler"))\n'
+                           'echo(tess2series(s, "distance"))\n'),
+                  ('e.sg', 'run(pe)\nlet e = pe.e!\necho(signature(e), support(e, 0), peak(e, 0))\n')])
+rc, o, e = sh(d, 'python3 signet.py b.sg')
+check('0.1.9.4 support(t): a 4 x 2 matrix, row k axis k\'s [lo, hi] to the cell edges', rc == 0 and '= [4, 2], 15.0, 35.0, 0.0, 4.0, -15.0, -5.0' in o, o + e)
+check('0.1.9.4 a tessar as a 4-D vector: cell (i, j, k, l) is v[i, j, k, l]', rc == 0 and '= [3, 4, 2, 5], 2.0, 2.0, null' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py g.sg')
+check('0.1.9.4 signature(t): the occupied cells cropped to their bounding hypercuboid, coordinates kept', rc == 0
+      and '= [2, 2, 1, 1], [15.0, 35.0], -10.0' in o and '{"domain": "distance", "x": [20.0, 30.0], "values": [2.0, 2.0]}' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py e.sg')
+check('0.1.9.4 an empty tessar: signature, support and peak are null', rc == 0 and '= null, [null, null], null' in o, o + e)
+for code, msg in (('echo(support(1, 2, 3))', 'line 1: support takes 1 or 2 values, got 3'),
+                  ('echo(signature(1))', 'signature takes a tessar or a 4-D vector, got int')):
+    rc, o, e = run_sg(code + '\n')
+    check(f'0.1.9.4 error: {msg}', msg in o + e, o + e)
 if shutil.which('julia'):
     d = folder(extra=[('jt.jl', '# signet: out tessar::float::t\nusing Signet: signals, tessar\nA = fill(NaN, 2, 1, 1, 1); A[2, 1, 1, 1] = 3.0\n'
                                 'signals.t = tessar(A, [("distance", [1, 2]), ("azimuth", [0]), ("altitude", [0]), ("doppler", [-5])])\n'),
                       ('jr.jl', '# signet: in tessar::float::t, out float::n\nusing Signet: signals\nt = signals.t\n'
                                 'signals.n = Float64(count(!isnan, t.values)) + t.axes[1]["coords"][2]\n'),
-                      ('j.sg', 'run(jt)\necho(tesspeak(jt.t!, "distance"))\nconnect(jt.t!, jr.t)\nrun(jr)\necho(jr.n!)\n')])
+                      ('j.sg', 'run(jt)\necho(peak(jt.t!, "distance"))\nconnect(jt.t!, jr.t)\nrun(jr)\necho(jr.n!)\n')])
     rc, o, e = sh(d, 'python3 signet.py j.sg')
-    check('0.1.9.3 Tessar in Julia: written, read by Signet, read back', rc == 0 and '= 2.0' in o and 'jr.n! = 3.0' in o, o + e)
+    check('0.1.9.4 Tessar in Julia: written, read by Signet, read back', rc == 0 and '= 2.0' in o and 'jr.n! = 3.0' in o, o + e)
 else:
-    results.append(('0.1.9.3 Tessar in Julia', None, 'julia not installed')); print('SKIP 0.1.9.3 Tessar in Julia (julia not installed)')
+    results.append(('0.1.9.4 Tessar in Julia', None, 'julia not installed')); print('SKIP 0.1.9.4 Tessar in Julia (julia not installed)')
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

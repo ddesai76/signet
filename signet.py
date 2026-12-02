@@ -1443,8 +1443,17 @@ def _tess_value(axes: list, shape, cells: list) -> dict:
     return {"axes": axes, "values": _reshape(cells, shape)}
 
 
+def _flip4(vals):
+    """A tessar's nested values (axis 0 outermost) as a Signet 4-D vector (stored column by column: axis 3 outermost),
+    or back: t at (i, j, k, l) is v[i, j, k, l]."""
+    if isinstance(vals, dict):
+        return {"re": _flip4(vals["re"]), "im": _flip4(vals["im"])}
+    a, b, c, d = _real_array(vals, 4)
+    return [[[[vals[i][j][k][m] for i in range(a)] for j in range(b)] for k in range(c)] for m in range(d)]
+
+
 def _as_tessar(sv: _SV, line: int, who: str) -> dict:
-    """A tessar value from a tessar or a 4-D vector (axes axis0 to axis3, indexed from 0)."""
+    """A tessar value from a tessar or a 4-D vector v (axes axis0 to axis3, indexed from 0; v[i, j, k, l] is cell i, j, k, l)."""
     v = sv.value
     if not sv.file and _tessar_parts(v):
         return v
@@ -1453,7 +1462,7 @@ def _as_tessar(sv: _SV, line: int, who: str) -> dict:
     if not shape or len(shape) != 4 or 0 in shape:
         raise SignalError(line, f"{who} takes a tessar or a 4-D vector, got {_show_type(sv)}")
     _tess_cap(math.prod(shape), line)
-    return {"axes": [{"name": f"axis{i}", "coords": list(range(n))} for i, n in enumerate(shape)], "values": v}
+    return {"axes": [{"name": f"axis{i}", "coords": list(range(n))} for i, n in enumerate(shape[::-1])], "values": _flip4(v)}
 
 
 def _tess_axis(v: dict, sv: _SV, line: int, who: str) -> int:
@@ -1473,8 +1482,9 @@ def _strength(c) -> float:
 def _tessar_fn(name, args, line, ctx=None) -> _SV:
     """series2tess(a, b, c, d): the outer product of four series, their domains its axes, a's first (the domain).
     tess2series(t, axis): the strongest cell along an axis; tess2series(t, axis, at): the line through the cells
-    nearest at, the other three axes' coordinates in order. tesspeak(t, axis): the strongest cell's coordinate on
-    an axis. tessextent(t, axis): [lo, hi], the occupied cells' extent on an axis, to their edges ([null, null] if none)."""
+    nearest at, the other three axes' coordinates in order. peak(t, axis): the strongest cell's coordinate on an axis.
+    support(t, axis): [lo, hi], how far the occupied cells reach on an axis, to their edges ([null, null] if none);
+    support(t): that for each axis. signature(t): the occupied cells' values, cropped to their bounding hypercuboid."""
     if name == "series2tess":
         axes, rows = [], []
         for sv in args:
@@ -1499,9 +1509,24 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
         v = _tess_value(axes, shape, cells)
         return _SV(v, infer_type(v))
     v = _as_tessar(args[0], line, name)
-    i = _tess_axis(v, args[1], line, name)
     shape, cells = _tess_cells(v)
+    if name in ("support", "signature") and len(args) == 1:
+        box = _tess_bounds(shape, cells)
+        if name == "support":
+            spans = [_tess_span(a["coords"], *b) for a, b in zip(v["axes"], box)]       # a 4 x 2 matrix: row k is axis k
+            return _SV([[r[0] for r in spans], [r[1] for r in spans]], "vector::vector::float")
+        if box[0][0] is None:                # nothing occupied
+            return _SV(None, "float")
+        keep = [range(lo, hi + 1) for lo, hi in box]
+        n1, n2, n3 = shape[1:]
+        sub = [cells[((i * n1 + j) * n2 + k) * n3 + m] for i in keep[0] for j in keep[1] for k in keep[2] for m in keep[3]]
+        sig = _tess_value([dict(a, coords=[a["coords"][j] for j in r]) for a, r in zip(v["axes"], keep)],
+                          tuple(len(r) for r in keep), sub)
+        return _SV(sig, infer_type(sig))
+    i = _tess_axis(v, args[1], line, name)
     ax = v["axes"][i]
+    if name == "support":
+        return _SV(_tess_span(ax["coords"], *_tess_bounds(shape, cells)[i]), "vector::float")
     stride = math.prod(shape[i + 1:])
     if name == "tess2series" and len(args) == 3:
         at = args[2]
@@ -1527,18 +1552,33 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
             vals = {"re": [None if c is None else c.real for c in vals], "im": [None if c is None else c.imag for c in vals]}
         s = {"domain": ax["name"].lower(), "x": list(ax["coords"]), "values": vals}
         return _SV(s, infer_type(s))
-    occupied = [j for j, c in enumerate(line_cells) if _strength(c) >= 0]
-    if name == "tesspeak":
-        if not occupied:
-            return _SV(None, "float")
-        return _SV(float(ax["coords"][max(occupied, key=lambda j: _strength(line_cells[j]))]), "float")
-    if not occupied:                       # tessextent
-        return _SV([None, None], "vector::float")
-    c = ax["coords"]
+    occupied = [j for j, c in enumerate(line_cells) if _strength(c) >= 0]       # peak
+    if not occupied:
+        return _SV(None, "float")
+    return _SV(float(ax["coords"][max(occupied, key=lambda j: _strength(line_cells[j]))]), "float")
+
+
+def _tess_bounds(shape, cells) -> list:
+    """Per axis, (first, last) index of the occupied cells, or (None, None) if none is."""
+    lo, hi = [None] * 4, [None] * 4
+    n1, n2, n3 = shape[1:]
+    for n, c in enumerate(cells):
+        if _strength(c) < 0:
+            continue
+        idx = (n // (n1 * n2 * n3), n // (n2 * n3) % n1, n // n3 % n2, n % n3)
+        for a in range(4):
+            lo[a] = idx[a] if lo[a] is None else min(lo[a], idx[a])
+            hi[a] = idx[a] if hi[a] is None else max(hi[a], idx[a])
+    return list(zip(lo, hi))
+
+
+def _tess_span(c: list, lo, hi) -> list:
+    """[lo, hi] coordinates of cells lo to hi, out to their edges; [null, null] for none."""
+    if lo is None:
+        return [None, None]
     edge = lambda j, s: (c[j] + c[j + s]) / 2 if 0 <= j + s < len(c) else \
         c[j] + (c[j] - c[j - s]) / 2 if len(c) > 1 else c[j] + s / 2      # midway to the neighbour; past the ends, as far
-    lo, hi = sorted((edge(occupied[0], -1), edge(occupied[-1], 1)))
-    return _SV([float(lo), float(hi)], "vector::float")
+    return [float(x) for x in sorted((edge(lo, -1), edge(hi, 1)))]
 
 
 def _is_bus(v) -> bool:
@@ -1723,7 +1763,7 @@ def _typed(words, sv: _SV, line: int) -> _SV:
     if words[:1] == ["tessar"] and _tessar_parts(sv.value):
         _tess_cap(math.prod(_tess_cells(sv.value)[0]), line)
     if words[:4] == ["vector"] * 4 and not sv.file and _tessar_parts(sv.value):
-        sv = _SV(sv.value["values"], "", sv.source)                            # a tessar's cells, as a 4-D vector
+        sv = _SV(_flip4(sv.value["values"]), "", sv.source)                    # a tessar's cells, as a 4-D vector
     if not type_ok(words, sv):
         raise SignalError(line, f"expected {'::'.join(words)}, got {_show_type(sv)}")
     return sv if sv.type else _SV(sv.value, "::".join(words), sv.source, sv.file)
@@ -2587,14 +2627,16 @@ _DISPATCH = {"text2num": _text2num, "num2text": _num2text, "base": _base, "verso
          "min": _extreme, "max": _extreme, "argmin": _extreme, "argmax": _extreme,
          "sum": _reduce, "product": _reduce, "mean": _reduce, "std": _reduce, "rms": _reduce, "norm": _reduce,
          "sort": _sort, "length": _length, "size": _length, "dot": _dot, "cross": _dot, "transpose": _transpose,
-         "series2tess": _tessar_fn, "tess2series": _tessar_fn, "tesspeak": _tessar_fn, "tessextent": _tessar_fn}
+         "series2tess": _tessar_fn, "tess2series": _tessar_fn, "peak": _tessar_fn, "support": _tessar_fn,
+         "signature": _tessar_fn}
 
 _TRIG = ("sin", "cos", "tan", "asin", "acos", "atan")
 _ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG     # one value in, one out: map and warp can use them too
 _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}     # built-in maths, and their argument counts
 _MATH.update({n: 1 for n in _TRIG})
-_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "tesspeak", "tessextent") else 3 if n in ("base", "ang2quat")
-                  else 4 if n == "series2tess" else (2, 3) if n == "tess2series" else 1) for n in _DISPATCH})
+_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "peak") else 3 if n in ("base", "ang2quat")
+                  else 4 if n == "series2tess" else (2, 3) if n == "tess2series" else (1, 2) if n == "support" else 1)
+              for n in _DISPATCH})
 _NO_STREAMS = "a function can't read streams: sample or freeze the stream first and pass in the value"
 _FUTURE = ()                    # built-ins reserved for a future version
 _LISTEN = {"input": ": listen(...) asks for a value",     # the old name, before a port could be called input
