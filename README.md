@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.9) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9.4) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
@@ -126,13 +126,48 @@ run(plot)
 lineage(plot.figure!)                 # Print the chain that made a Signal
 ```
 
-Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `bus`, or a file extension such as `csv`.
+Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `tessar::<float|complex>`, `bus`, or a file extension such as `csv`.
 
 Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex` (`.sta`), ablative `ab` (`.lta`) or adessive `ad` (`.lle`).
 
 Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`; `melt(series)` writes a series as an ended stream.
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
+
+### What's new in 26.b.0.1.9.4
+
+| Feature | What it does |
+|---|---|
+| `tessar::float`, `tessar::complex` | A dense 4-D array with named axes; `tessar` is now a type word. See [Tessar](#tessar) |
+| `series2tess`, `tess2series` | Make a tessar from four series, and read a series back out of one |
+| `peak`, `support`, `signature` | A tessar's strongest cell, the reach of its occupied cells, and those cells' values cropped to their bounding hypercuboid |
+| `sync`, `window` | Act on a tessar's domain axis, as on a series' |
+| `Tessar` in the helpers | `signals.tessar(values, axes)` in Python (a NumPy array keeps its axis order) and `tessar(values, axes)` in Julia |
+
+`peak`, `support` and `signature` are built in, so they can no longer be variable names. For now they work on tessars only; series and vectors are planned.
+
+### Tessar
+
+A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are `null`.
+
+```
+{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
+ "values": [[[[null, 1.0, …]]]]}
+```
+
+Its type is `tessar::float` or `tessar::complex` (complex values are kept as `{"re", "im"}`, as elsewhere). Axis names follow the rules for a series domain, so they can't be type words, and `units` is optional. A tessar holds at most 1,000,000 cells, and a larger one is refused with a message saying so. Its .sig is plain JSON; a NumPy sidecar for larger arrays is planned.
+
+| Syntax | Definition |
+|---|---|
+| `series2tess(a, b, c, d)` | The outer product of four real or complex series: each cell is the product of their values, and their domains name the axes. `a`'s domain comes first and becomes the tessar's domain |
+| `tess2series(t, axis)` | A series along one axis, each point the strongest cell (largest magnitude) across the other three |
+| `tess2series(t, axis, at)` | The line along one axis through the cells nearest `at`, the other three axes' coordinates in order |
+| `peak(t, axis)` | The strongest cell's coordinate on an axis; `null` if every cell is empty |
+| `support(t, axis)` | `[lo, hi]`: how far the occupied cells reach on an axis, to their edges (`[null, null]` if none). `{support(t, "distance")}` makes it a range. Strictly, the support is the set of occupied cells, and this is the interval its projection onto the axis covers |
+| `support(t)` | The same for every axis: a 4 × 2 matrix, row *k* axis *k*'s `[lo, hi]`, so `support(t)[0, 0]` is the domain's low edge. This is the bounding hypercuboid, as coordinates |
+| `signature(t)` | The signal itself: the occupied cells' values cropped to their bounding hypercuboid, as a tessar with each axis' name, units and kept coordinates. `null` if every cell is empty |
+
+An axis is named in text (`"doppler"`) or by index, from 0. `support` and `signature` cover every occupied cell, so a tessar holding two targets gives one support and one signature spanning both. Any 4-D vector can be used where a tessar is expected, with axes named `axis0` to `axis3` and coordinates counting from 0: `let tessar::float:: t = v`. A tessar converts back to its cells: `let vector::vector::vector::vector::float:: v = t`. Either way, cell *(i, j, k, l)* is `v[i, j, k, l]`, and `size(v)` lists the axes in order (a tessar's .sig nests its values axis 0 outermost, while a vector is kept column by column). `sync` scales the domain axis' coordinates, and a module's `window` counts its length.
 
 ### What's new in 26.b.0.1.9
 
@@ -330,7 +365,7 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--graph` | Prints the system as a Graphviz graph, without running it |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
-| `--version` | Prints the version and its date: `signet 26.b.0.1.9 (2026-12-01)` |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.9.4 (2026-12-02)` |
 
 With no file, `signet` starts the REPL.
 
@@ -362,7 +397,7 @@ $ signet
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9 (2026-12-01)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.4 (2026-12-02)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -373,7 +408,7 @@ signet> echo(v)
 line 3: v = [1, 2, 3]
 ```
 
-In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9 (2026-12-01) on Linux x86_64, Python 3.12.3`.
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.4 (2026-12-02) on Linux x86_64, Python 3.12.3`.
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 
