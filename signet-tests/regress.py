@@ -3,7 +3,7 @@
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-12-02
-# VERSION:        0.1.9.4
+# VERSION:        0.1.9.5
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -582,16 +582,39 @@ for code, msg in (('echo(support(1, 2, 3))', 'line 1: support takes 1 or 2 value
                   ('echo(signature(1))', 'signature takes a tessar or a 4-D vector, got int')):
     rc, o, e = run_sg(code + '\n')
     check(f'0.1.9.4 error: {msg}', msg in o + e, o + e)
+# ======== 26.b.0.1.9.5 additions: not in the book's first edition (tessar regions) ========
+TREG = ('# signet: out tessar::float::t\nfrom signet import signals\n'
+        'cells = [[[[2.0 if (i, j, k, l) in ((1, 2, 0, 1), (2, 3, 0, 1)) else None for l in range(5)] for k in range(2)] for j in range(4)] for i in range(3)]\n'
+        f'signals.t = signals.tessar(cells, {TAXES}, {{"T12345": [(1, 2, 0, 1)], "T777": [(2, 3, 0, 1)]}})\n')
+TREAD = ('# signet: in tessar::float::t, out text::ids\nfrom signet import signals\nt = signals.t\n'
+         'signals.ids = ",".join(f"{k}:{v[0]}" for k, v in t.regions.items())\n')
+TBAD = ('# signet: out t\nimport json\nax = [{"name": n, "coords": [0.0]} for n in ("distance", "azimuth", "altitude", "doppler")]\n'
+        'json.dump({"value": {"axes": ax, "values": [[[[None]]]], "regions": [{"id": "T1", "cells": [[0, 0, 0, 0]]}]}}, open("bad.t.sig", "w"))\n')
+d = folder(extra=[('reg.py', TREG), ('rd.py', TREAD), ('bad.py', TBAD),
+                  ('r.sg', 'run(reg)\nlet t = reg.t!\necho(regions(t))\n'
+                           'echo(support(region(t, "T12345"), "distance"), support(region(t, "T777"), "distance"))\n'
+                           'let s = signature(t)\necho(regions(s), support(region(s, "T777"), "distance"))\n'
+                           'connect(t, rd.t)\nrun(rd)\necho(rd.ids!)\n'),
+                  ('u.sg', 'run(reg)\necho(region(reg.t!, "T9"))\n'),
+                  ('b.sg', 'run(bad)\necho(regions(bad.t!))\n')])
+rc, o, e = sh(d, 'python3 signet.py r.sg')
+check('0.1.9.5 regions: IDs, one region at a time, kept by signature, read in Python', rc == 0 and '= ["T12345", "T777"]' in o
+      and '= [15.0, 25.0], [25.0, 35.0]' in o and '= ["T12345", "T777"], [25.0, 35.0]' in o
+      and 'rd.ids! = "T12345:(1, 2, 0, 1),T777:(2, 3, 0, 1)"' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py u.sg')
+check('0.1.9.5 region: an unknown ID names the regions', 'region: no region "T9"; this tessar has T12345, T777' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py b.sg')
+check('0.1.9.5 a region on an empty cell: not a tessar', rc != 0 and 'regions takes a tessar or a 4-D vector' in o + e, o + e)
 if shutil.which('julia'):
     d = folder(extra=[('jt.jl', '# signet: out tessar::float::t\nusing Signet: signals, tessar\nA = fill(NaN, 2, 1, 1, 1); A[2, 1, 1, 1] = 3.0\n'
-                                'signals.t = tessar(A, [("distance", [1, 2]), ("azimuth", [0]), ("altitude", [0]), ("doppler", [-5])])\n'),
+                                'signals.t = tessar(A, [("distance", [1, 2]), ("azimuth", [0]), ("altitude", [0]), ("doppler", [-5])]; regions=["T1" => [(2, 1, 1, 1)]])\n'),
                       ('jr.jl', '# signet: in tessar::float::t, out float::n\nusing Signet: signals\nt = signals.t\n'
-                                'signals.n = Float64(count(!isnan, t.values)) + t.axes[1]["coords"][2]\n'),
-                      ('j.sg', 'run(jt)\necho(peak(jt.t!, "distance"))\nconnect(jt.t!, jr.t)\nrun(jr)\necho(jr.n!)\n')])
+                                'signals.n = Float64(count(!isnan, t.values)) + t.axes[1]["coords"][2] + t.regions[1].second[1][1]\n'),
+                      ('j.sg', 'run(jt)\necho(peak(jt.t!, "distance"), regions(jt.t!))\nconnect(jt.t!, jr.t)\nrun(jr)\necho(jr.n!)\n')])
     rc, o, e = sh(d, 'python3 signet.py j.sg')
-    check('0.1.9.4 Tessar in Julia: written, read by Signet, read back', rc == 0 and '= 2.0' in o and 'jr.n! = 3.0' in o, o + e)
+    check('0.1.9.5 Tessar and its regions in Julia: written, read by Signet, read back', rc == 0 and '= 2.0, ["T1"]' in o and 'jr.n! = 5.0' in o, o + e)
 else:
-    results.append(('0.1.9.4 Tessar in Julia', None, 'julia not installed')); print('SKIP 0.1.9.4 Tessar in Julia (julia not installed)')
+    results.append(('0.1.9.5 Tessar and its regions in Julia', None, 'julia not installed')); print('SKIP 0.1.9.5 Tessar and its regions in Julia (julia not installed)')
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

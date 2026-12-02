@@ -15,13 +15,14 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.4</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.5</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#whats-new-0195">What's new in 26.b.0.1.9.5</a></li>
 <li class="l3"><a href="#whats-new-0194">What's new in 26.b.0.1.9.4</a></li>
 <li class="l3"><a href="#tessar">Tessar</a></li>
 <li class="l3"><a href="#whats-new">What's new in 26.b.0.1.9</a></li>
@@ -40,10 +41,10 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation · 26.b.0.1.9.4</p>
+<p>Documentation · 26.b.0.1.9.5</p>
 </header>
 
-<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.4) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.5) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
 <p><span class="sn">Signet</span> was initially developed for <a href="../starfire">Starfire</a>, a graphical environment for test engineering and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.</p>
 <p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The <span class="sn">Signet</span> Programming Language</em></a> (Daniel Desai, 2026). </p>
 <h2 id="contents">Contents</h2>
@@ -164,6 +165,30 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="whats-new-0195">What's new in 26.b.0.1.9.5</h3>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>regions(t)</code>, <code>region(t, id)</code></td>
+<td>A tessar may name groups of its occupied cells, each with an ID, such as the targets one sensor sees; <code>region(t, id)</code> is one of them on its own. See <a href="#tessar">Tessar</a></td>
+</tr>
+<tr>
+<td>Regions in the helpers</td>
+<td><code>signals.tessar(values, axes, regions)</code> in Python, regions as <code>{id: [(i, j, k, l), …]}</code>; <code>tessar(values, axes; regions)</code> in Julia, its cells counted from 1</td>
+</tr>
+<tr>
+<td>Python modules write a bus</td>
+<td><code>signals.write(port, value, "bus")</code> now accepts a bus, as <code>{name: {"value", "type"}}</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>regions</code> and <code>region</code> are built in, so they can no longer be variable names.</p>
 <h3 id="whats-new-0194">What's new in 26.b.0.1.9.4</h3>
 <table>
 <thead>
@@ -196,11 +221,13 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tbody>
 </table>
 <p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. For now they work on tessars only; series and vectors are planned.</p>
-<h3 id="tessar">Tessar (26.b.0.1.9.4)</h3>
+<h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
- "values": [[[[null, 1.0, …]]]]}</code></pre>
+ "values": [[[[null, 1.0, …]]]],
+ "regions": [{"id": "T12345", "cells": [[16, 9, 3, 9], [16, 10, 3, 9], …]}]}</code></pre>
 <p>Its type is <code>tessar::float</code> or <code>tessar::complex</code> (complex values are kept as <code>{"re", "im"}</code>, as elsewhere). Axis names follow the rules for a series domain, so they can't be type words, and <code>units</code> is optional. A tessar holds at most 1,000,000 cells, and a larger one is refused with a message saying so. Its .sig is plain JSON; a NumPy sidecar for larger arrays is planned.</p>
+<p><code>regions</code> is optional. Each region has an ID (a name, such as <code>T12345</code>) and the indices of its cells, counted from 0. Every listed cell must be occupied, and no cell can be in two regions. A perception stack might give each target it sees a region, so one tessar carries every target from one sensor.</p>
 <table>
 <thead>
 <tr>
@@ -235,11 +262,26 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tr>
 <tr>
 <td><code>signature(t)</code></td>
-<td>The signal itself: the occupied cells' values cropped to their bounding hypercuboid, as a tessar with each axis' name, units and kept coordinates. <code>null</code> if every cell is empty</td>
+<td>The signal itself: the occupied cells' values cropped to their bounding hypercuboid, as a tessar with each axis' name, units and kept coordinates, and its regions. <code>null</code> if every cell is empty</td>
+</tr>
+<tr>
+<td><code>regions(t)</code></td>
+<td>The IDs of the tessar's regions, in order; <code>[]</code> if it has none</td>
+</tr>
+<tr>
+<td><code>region(t, id)</code></td>
+<td>A tessar holding only that region's cells, over the whole of <code>t</code>'s axes</td>
 </tr>
 </tbody>
 </table>
-<p>An axis is named in text (<code>"doppler"</code>) or by index, from 0. <code>support</code> and <code>signature</code> cover every occupied cell, so a tessar holding two targets gives one support and one signature spanning both. Any 4-D vector can be used where a tessar is expected, with axes named <code>axis0</code> to <code>axis3</code> and coordinates counting from 0: <code>let tessar::float:: t = v</code>. A tessar converts back to its cells: <code>let vector::vector::vector::vector::float:: v = t</code>. Either way, cell <em>(i, j, k, l)</em> is <code>v[i, j, k, l]</code>, and <code>size(v)</code> lists the axes in order (a tessar's .sig nests its values axis 0 outermost, while a vector is kept column by column). <code>sync</code> scales the domain axis' coordinates, and a module's <code>window</code> counts its length.</p>
+<p>An axis is named in text (<code>"doppler"</code>) or by index, from 0. <code>support</code> and <code>signature</code> cover every occupied cell; for one region at a time, apply them to <code>region(t, id)</code>. Any 4-D vector can be used where a tessar is expected, with axes named <code>axis0</code> to <code>axis3</code> and coordinates counting from 0: <code>let tessar::float:: t = v</code>. A tessar converts back to its cells: <code>let vector::vector::vector::vector::float:: v = t</code>. Either way, cell <em>(i, j, k, l)</em> is <code>v[i, j, k, l]</code>, and <code>size(v)</code> lists the axes in order (a tessar's .sig nests its values axis 0 outermost, while a vector is kept column by column). <code>sync</code> scales the domain axis' coordinates, and a module's <code>window</code> counts its length.</p>
+<p>A loop visits every region, whatever its ID, and runs no times when there are none:</p>
+<pre><code>let t = perception.rear_right!
+let r = 0
+for i = 0:length(regions(t)) - 1
+    r = region(t, regions(t)[i])
+    echo(regions(t)[i], support(r, "distance")[0], peak(r, "doppler"))
+next i</code></pre>
 <h3 id="whats-new">What's new in 26.b.0.1.9</h3>
 <p>Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):</p>
 <table>
@@ -626,7 +668,7 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.9.4 (2026-12-02)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.9.5 (2026-12-02)</code></td>
 </tr>
 </tbody>
 </table>
@@ -650,7 +692,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.4 (2026-12-02)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.5 (2026-12-02)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -660,7 +702,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.4 (2026-12-02) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.5 (2026-12-02) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="visualizing-a-system">Visualizing a system</h2>
 <p>In the system's working folder:</p>

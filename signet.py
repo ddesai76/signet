@@ -3,7 +3,7 @@
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-12-02
-# VERSION:        26.b.0.1.9.4
+# VERSION:        26.b.0.1.9.5
 #
 
 """
@@ -42,7 +42,7 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.9.4"
+VERSION = "26.b.0.1.9.5"
 UPDATED = "2026-12-02"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
@@ -1390,7 +1390,8 @@ _TESS_MAX = 1_000_000          # cells in one tessar, kept in its .sig; larger o
 
 def _tessar_parts(v):
     """(axis names, kind) of a valid tessar, kind "float" or "complex", or None. The first axis is its domain."""
-    if not isinstance(v, dict) or set(v) != {"axes", "values"} or not isinstance(v["axes"], list) or len(v["axes"]) != 4:
+    if not isinstance(v, dict) or not {"axes", "values"} <= set(v) <= {"axes", "values", "regions"} \
+            or not isinstance(v["axes"], list) or len(v["axes"]) != 4:
         return None
     vals = v["values"]
     if isinstance(vals, list):
@@ -1409,7 +1410,27 @@ def _tessar_parts(v):
                 and all(_is_num(e) and math.isfinite(e) for e in a["coords"])):
             return None
         names.append(a["name"].lower())
+    if "regions" in v and not _regions_ok(v["regions"], vals["re"] if kind == "complex" else vals, shape):
+        return None
     return (names, kind) if len(set(names)) == 4 else None
+
+
+def _regions_ok(regions, vals, shape) -> bool:
+    """A tessar's regions, [{"id", "cells": [[i, j, k, l], ...]}]: named, each cell occupied and in one region only."""
+    if not isinstance(regions, list):
+        return False
+    ids, seen = set(), set()
+    for t in regions:
+        if not (isinstance(t, dict) and set(t) == {"id", "cells"} and isinstance(t["id"], str) and _PARAM_NAME.match(t["id"])
+                and t["id"] not in ids and isinstance(t["cells"], list) and t["cells"]):
+            return False
+        ids.add(t["id"])
+        for c in t["cells"]:
+            if not (isinstance(c, list) and len(c) == 4 and all(type(x) is int and 0 <= x < n for x, n in zip(c, shape))) \
+                    or tuple(c) in seen or vals[c[0]][c[1]][c[2]][c[3]] is None:
+                return False
+            seen.add(tuple(c))
+    return True
 
 
 def _tess_cap(n: int, line: int) -> None:
@@ -1484,7 +1505,8 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
     tess2series(t, axis): the strongest cell along an axis; tess2series(t, axis, at): the line through the cells
     nearest at, the other three axes' coordinates in order. peak(t, axis): the strongest cell's coordinate on an axis.
     support(t, axis): [lo, hi], how far the occupied cells reach on an axis, to their edges ([null, null] if none);
-    support(t): that for each axis. signature(t): the occupied cells' values, cropped to their bounding hypercuboid."""
+    support(t): that for each axis. signature(t): the occupied cells' values, cropped to their bounding hypercuboid.
+    regions(t): the IDs of the tessar's regions; region(t, id): a tessar holding only that region's cells."""
     if name == "series2tess":
         axes, rows = [], []
         for sv in args:
@@ -1509,7 +1531,19 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
         v = _tess_value(axes, shape, cells)
         return _SV(v, infer_type(v))
     v = _as_tessar(args[0], line, name)
+    if name == "regions":
+        return _SV([t["id"] for t in v.get("regions", [])], "vector::text")
     shape, cells = _tess_cells(v)
+    if name == "region":
+        hit = next((t for t in v.get("regions", []) if not args[1].file and t["id"] == args[1].value), None)
+        if hit is None:
+            raise SignalError(line, f"region: no region {_show_value(args[1]) if not args[1].file else _show_type(args[1])}; "
+                                    f"this tessar has {', '.join(t['id'] for t in v.get('regions', [])) or 'none'}")
+        n1, n2, n3 = shape[1:]
+        keep = {((i * n1 + j) * n2 + k) * n3 + m for i, j, k, m in hit["cells"]}
+        one = _tess_value(v["axes"], shape, [c if n in keep else None for n, c in enumerate(cells)])
+        one["regions"] = [hit]
+        return _SV(one, infer_type(one))
     if name in ("support", "signature") and len(args) == 1:
         box = _tess_bounds(shape, cells)
         if name == "support":
@@ -1522,6 +1556,9 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
         sub = [cells[((i * n1 + j) * n2 + k) * n3 + m] for i in keep[0] for j in keep[1] for k in keep[2] for m in keep[3]]
         sig = _tess_value([dict(a, coords=[a["coords"][j] for j in r]) for a, r in zip(v["axes"], keep)],
                           tuple(len(r) for r in keep), sub)
+        if v.get("regions"):              # their cells, counted from the crop's corner
+            lo = [b[0] for b in box]
+            sig["regions"] = [{"id": t["id"], "cells": [[x - o for x, o in zip(c, lo)] for c in t["cells"]]} for t in v["regions"]]
         return _SV(sig, infer_type(sig))
     i = _tess_axis(v, args[1], line, name)
     ax = v["axes"][i]
@@ -2628,13 +2665,13 @@ _DISPATCH = {"text2num": _text2num, "num2text": _num2text, "base": _base, "verso
          "sum": _reduce, "product": _reduce, "mean": _reduce, "std": _reduce, "rms": _reduce, "norm": _reduce,
          "sort": _sort, "length": _length, "size": _length, "dot": _dot, "cross": _dot, "transpose": _transpose,
          "series2tess": _tessar_fn, "tess2series": _tessar_fn, "peak": _tessar_fn, "support": _tessar_fn,
-         "signature": _tessar_fn}
+         "signature": _tessar_fn, "regions": _tessar_fn, "region": _tessar_fn}
 
 _TRIG = ("sin", "cos", "tan", "asin", "acos", "atan")
 _ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG     # one value in, one out: map and warp can use them too
 _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}     # built-in maths, and their argument counts
 _MATH.update({n: 1 for n in _TRIG})
-_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "peak") else 3 if n in ("base", "ang2quat")
+_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "peak", "region") else 3 if n in ("base", "ang2quat")
                   else 4 if n == "series2tess" else (2, 3) if n == "tess2series" else (1, 2) if n == "support" else 1)
               for n in _DISPATCH})
 _NO_STREAMS = "a function can't read streams: sample or freeze the stream first and pass in the value"
@@ -4804,9 +4841,10 @@ class Series:
 
 class Tessar:
     """A dense 4-D array with named axes, the first its domain: values[i][j][k][l], None or NaN an empty cell.
-    axes: four (name, coords) or (name, coords, units), or dicts with those keys. A numpy array keeps its axis order."""
+    axes: four (name, coords) or (name, coords, units), or dicts with those keys. A numpy array keeps its axis order.
+    regions: optional {id: [(i, j, k, l), ...]}, the occupied cells each region holds (from 0; a cell in one region only)."""
 
-    def __init__(self, values, axes):
+    def __init__(self, values, axes, regions=None):
         if hasattr(values, "tolist"):
             values = values.tolist()
         self.axes = []
@@ -4830,16 +4868,26 @@ class Tessar:
             raise ValueError(f"a tessar holds at most 1,000,000 cells, got {math.prod(want):,}")
         self.values, self.domain = values, self.axes[0]["name"]
         self.names = [a["name"] for a in self.axes]
+        self.regions = {}
+        for tid, cells in (regions or {}).items():
+            cells = [tuple(int(x) for x in c) for c in cells]
+            if not isinstance(tid, str) or not _PORT.match(tid) or not cells \
+                    or any(len(c) != 4 or not all(0 <= x < n for x, n in zip(c, want)) for c in cells):
+                raise ValueError(f"bad region {tid!r}: a name, and cells (i, j, k, l) inside {want}")
+            self.regions[tid] = cells
 
     def coords(self, axis):
         """An axis' coordinates, by name or index."""
         return self.axes[axis if isinstance(axis, int) else self.names.index(axis.lower())]["coords"]
 
     def _json(self):
-        return {"axes": self.axes, "values": self._js}
+        js = {"axes": self.axes, "values": self._js}
+        if self.regions:
+            js["regions"] = [{"id": k, "cells": [list(c) for c in v]} for k, v in self.regions.items()]
+        return js
 
     def __repr__(self):
-        return f"Tessar(axes={self.names}, shape={self.shape})"
+        return f"Tessar(axes={self.names}, shape={self.shape}, regions={list(self.regions)})"
 
 
 class Stream:
@@ -5049,7 +5097,8 @@ def _series(v):
 
 
 def _tessar(v):
-    if not (isinstance(v, dict) and set(v) == {"axes", "values"} and isinstance(v["axes"], list) and len(v["axes"]) == 4):
+    if not (isinstance(v, dict) and {"axes", "values"} <= set(v) <= {"axes", "values", "regions"}
+            and isinstance(v["axes"], list) and len(v["axes"]) == 4):
         return None
     return "complex" if _cdepth(v["values"]) == 4 else "float" if _real(v["values"], 4) is not None else None
 
@@ -5119,6 +5168,8 @@ def _ok(words, v):
         s = _series(v)
         return bool(s) and all(r == "hypercomplex" or r == "num" and s[1] != "quaternion" or ((r if r != "real" else "float") == s[1])
                                if r in ("float", "real", "complex", "num", "quaternion", "hypercomplex") else r.lower() == s[0] for r in rest)
+    if w == "bus":                     # a dict of {"value", "type"} Signals, perhaps none
+        return isinstance(v, dict) and all(isinstance(e, dict) and "value" in e for e in v.values())
     if w == "tessar":
         t = _tessar(v)
         return bool(t) and all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t for r in rest)
@@ -5161,7 +5212,8 @@ def _in(entry):
         return s
     if words[:1] == ["tessar"] and isinstance(v, dict):
         vals = v["values"]
-        return Tessar(_cplx(vals["re"], vals["im"]) if isinstance(vals, dict) else _nan(vals), v["axes"])
+        return Tessar(_cplx(vals["re"], vals["im"]) if isinstance(vals, dict) else _nan(vals), v["axes"],
+                      {t["id"]: t["cells"] for t in v.get("regions", [])})
     if _qdepth(v) is not None:
         return _quats(v)
     if ("complex" in words or "hypercomplex" in words) and isinstance(v, dict):
@@ -5227,9 +5279,9 @@ class _Signals:
         """A series to write: signals.out = signals.series(v, domain="time", start=0.0, step=0.1)."""
         return Series(values, domain, x=x, start=start, step=step)
 
-    def tessar(self, values, axes):
-        """A tessar to write: signals.out = signals.tessar(v, [("distance", r, "m"), ("azimuth", az, "deg"), ...])."""
-        return Tessar(values, axes)
+    def tessar(self, values, axes, regions=None):
+        """A tessar to write: signals.out = signals.tessar(v, [("distance", r, "m"), ...], {"T12345": [(i, j, k, l)]})."""
+        return Tessar(values, axes, regions)
 
     def stream(self, port, domain="time", window=1024):
         """An output stream, <prefix>-<module>.<port>.sig: out = signals.stream("volts"); out.write(t, v).
@@ -5287,13 +5339,15 @@ function series(values::AbstractVector; domain::AbstractString, x=nothing, start
 end
 
 # A dense 4-D array with named axes, the first its domain: values[i, j, k, l], NaN an empty cell.
+# regions: id => the cells (i, j, k, l) it holds, from 1, in order.
 struct Tessar
     axes::Vector{Dict{String,Any}}
     values::Array{<:Number,4}
+    regions::Vector{Pair{String,Vector{NTuple{4,Int}}}}
 end
 
-# axes: four (name, coords) or (name, coords, units), or Dicts with those keys
-function tessar(values::AbstractArray{<:Number,4}, spec)
+# axes: four (name, coords) or (name, coords, units), or Dicts with those keys; regions: id => [(i, j, k, l), ...]
+function tessar(values::AbstractArray{<:Number,4}, spec; regions=Pair{String,Vector{NTuple{4,Int}}}[])
     ax = Dict{String,Any}[]
     for a in spec
         d = a isa AbstractDict ? Dict{String,Any}(string(k) => e for (k, e) in a) : Dict{String,Any}(zip(("name", "coords", "units"), a))
@@ -5306,7 +5360,11 @@ function tessar(values::AbstractArray{<:Number,4}, spec)
     (length(ax) == 4 && length(unique(a["name"] for a in ax)) == 4) || error("a tessar has four axes with different names")
     size(values) == Tuple(length(a["coords"]) for a in ax) || error("tessar values must be shaped like its axes")
     length(values) <= 1_000_000 || error("a tessar holds at most 1,000,000 cells, got $(length(values))")
-    Tessar(ax, collect(values))
+    tr = [String(k) => [NTuple{4,Int}(c) for c in cs] for (k, cs) in regions]
+    for (k, cs) in tr
+        (occursin(PORT, k) && !isempty(cs) && all(c -> checkbounds(Bool, values, c...), cs)) || error("bad region $k")
+    end
+    Tessar(ax, collect(values), tr)
 end
 
 # Nested JSON lists, values[i][j][k][l], as a 4-D array; null -> NaN
@@ -5373,7 +5431,8 @@ function invalue(v, t::AbstractString)
         return series(vals; domain=v["domain"], start=v["start"], step=v["step"])
     elseif !isempty(words) && words[1] == "tessar" && v isa Dict
         vals = v["values"]
-        return tessar(vals isa Dict ? complex.(tessarray(vals["re"]), tessarray(vals["im"])) : tessarray(vals), v["axes"])
+        tr = [String(t["id"]) => [Tuple(Int.(c) .+ 1) for c in t["cells"]] for t in get(v, "regions", [])]
+        return tessar(vals isa Dict ? complex.(tessarray(vals["re"]), tessarray(vals["im"])) : tessarray(vals), v["axes"]; regions=tr)
     elseif !isempty(words) && words[1] == "range" && v isa Dict
         return (v["lo"], v["hi"])
     elseif !isempty(words) && words[1] == "stream" && v isa Dict
@@ -5467,8 +5526,12 @@ jsonable(v::Series) = begin
     end
     d
 end
-jsonable(v::Tessar) = Dict{String,Any}("axes" => v.axes, "values" => (eltype(v.values) <: Complex ?
-    Dict("re" => nest(c -> jsonable(real(c)), v.values), "im" => nest(c -> jsonable(imag(c)), v.values)) : nest(jsonable, v.values)))
+jsonable(v::Tessar) = begin
+    d = Dict{String,Any}("axes" => v.axes, "values" => (eltype(v.values) <: Complex ?
+        Dict("re" => nest(c -> jsonable(real(c)), v.values), "im" => nest(c -> jsonable(imag(c)), v.values)) : nest(jsonable, v.values)))
+    isempty(v.regions) || (d["regions"] = [Dict("id" => k, "cells" => [collect(c) .- 1 for c in cs]) for (k, cs) in v.regions])
+    d
+end
 jsonable(v::AbstractFloat) = isfinite(v) ? v : nothing
 jsonable(v::Complex) = Dict("re" => jsonable(real(v)), "im" => jsonable(imag(v)))
 jsonable(v::AbstractVector{<:Complex}) = Dict("re" => jsonable(real.(v)), "im" => jsonable(imag.(v)))
