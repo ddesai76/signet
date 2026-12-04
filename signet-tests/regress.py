@@ -3,7 +3,7 @@
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-12-02
-# VERSION:        0.1.9.5
+# VERSION:        0.1.9.6
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -229,6 +229,8 @@ if os.path.exists(pp):
     want = f'26.0b{int(m.group(1)) * 10 + int(m.group(2) or 0)}' if m else None
     check(f'pyproject.toml version matches VERSION {ver}', bool(m and got) and got.group(1) == want,
           got.group(1) if got else 'no version line')
+    sv = re.search(r'^VERSION = "(.*?)"', open(SIG, encoding='utf-8').read(), re.M)
+    check(f'signet.py VERSION matches VERSION {ver}', bool(sv) and sv.group(1) == ver, sv.group(1) if sv else 'no VERSION line')
 
 # ======== 26.b.0.1.7.5 additions: not in the book ========
 # --graph is what the book's sys2dot.py (with its closing line) makes of --connections
@@ -605,6 +607,97 @@ rc, o, e = sh(d, 'python3 signet.py u.sg')
 check('0.1.9.5 region: an unknown ID names the regions', 'region: no region "T9"; this tessar has T12345, T777' in o + e, o + e)
 rc, o, e = sh(d, 'python3 signet.py b.sg')
 check('0.1.9.5 a region on an empty cell: not a tessar', rc != 0 and 'regions takes a tessar or a 4-D vector' in o + e, o + e)
+
+# ======== 26.b.0.1.9.6 additions: not in the book's first edition (signet::Tessar in C++) ========
+TCPP = ('// signet: in tessar::float::t, out text::report\n#include <signet.hpp>\n#include <cstdio>\n'
+        'int main() {\n    const auto t = signet::in<signet::Tessar>("t");\n    const auto r = t.region("T777");\n    char b[300];\n'
+        '    std::snprintf(b, sizeof b, "%s %s|%g %g|%g %g|%g %g|%g|%g %g", t.regions().at(0).c_str(), t.regions().at(1).c_str(),\n'
+        '                  t.support("distance")[0], t.support("distance")[1], t.support("azimuth")[0], t.support("azimuth")[1],\n'
+        '                  r.support("distance")[0], r.support("distance")[1], t.peak("doppler"), t.at(1, 2, 0, 1), t.at(0, 0, 0, 0));\n'
+        '    signet::out("report", std::string(b));\n}\n')
+if shutil.which('g++'):
+    d = folder(extra=[('reg.py', TREG), ('tcpp.cpp', TCPP),
+                      ('c.sg', 'run(reg)\nconnect(reg.t!, tcpp.t)\nrun(tcpp)\necho(tcpp.report!)\n'
+                               'echo(support(reg.t!, "azimuth"), support(region(reg.t!, "T777"), "distance"), peak(reg.t!, "doppler"))\n')])
+    rc, o, e = sh(d, 'python3 signet.py c.sg', timeout=300)
+    check('0.1.9.6 signet::Tessar in C++ (C++23): regions, support, region, peak and at agree with Signet', rc == 0
+          and 'tcpp.report! = "T12345 T777|15 35|0 4|25 35|-10|2 nan"' in o and '= [0.0, 4.0], [25.0, 35.0], -10.0' in o, o + e)
+    BW = ('# signet: out float::done\nfrom signet import signals\n' + TREG.split('\n', 2)[2].replace('signals.t = ', 'signals.bridge("t.live", ')
+          .rstrip('\n') + ')\nsignals.done = 1.0\n')
+    BR = ('// signet: in float::go, out text::report\n#include <signet.hpp>\n#include <cstdio>\nint main() {\n    signet::Tessar t;\n'
+          '    bool ok = signet::bridge("t.live", t), no = signet::bridge("none.live", t);\n    char b[200];\n'
+          '    std::snprintf(b, sizeof b, "%d %d %s|%g %g", ok, no, t.regions().at(1).c_str(), t.support("distance")[0], t.support("distance")[1]);\n'
+          '    signet::out("report", std::string(b));\n}\n')
+    d = folder(extra=[('bw.py', BW), ('br.cpp', BR), ('b.sg', 'run(bw)\nconnect(bw.done!, br.go)\nrun(br)\necho(br.report!)\n')])
+    rc, o, e = sh(d, 'python3 signet.py b.sg', timeout=300)
+    check('0.1.9.6 bridge: a tessar rewritten by one module, read by another in C++', rc == 0 and 'br.report! = "1 0 T777|15 35"' in o, o + e)
+else:
+    results.append(('0.1.9.6 signet::Tessar in C++', None, 'g++ not installed')); print('SKIP 0.1.9.6 signet::Tessar in C++ (g++ not installed)')
+# The D4 lattice: a tessar whose occupied cells all have one index-sum parity (a checkerboard), for hyperdiamond
+D4CELLS = '[[[[float(i + j + k + l) if (i + j + k + l) % 2 == 0 and i >= 1 else None for l in range(4)] for k in range(2)] for j in range(3)] for i in range(3)]'
+D4AXES = '[("distance", [10, 20, 30], "m"), ("azimuth", [-1, 0, 1], "deg"), ("altitude", [-1, 1], "deg"), ("doppler", [-2, -1, 1, 2], "m/s")]'
+D4W = (f'# signet: celerity 100, out tessar::float::t\nfrom signet import signals\n'
+       f'signals.t = signals.tessar({D4CELLS}, {D4AXES}, {{"T1": [(1, 1, 0, 0), (2, 0, 0, 0)]}}, lattice={{"type": "D4", "parity": 0}})\n')
+D4R = ('# signet: celerity 50, in tessar::float::t, out text::lat\nfrom signet import signals\nt = signals.t\n'
+       'signals.lat = f"{t.lattice[\'type\']} {t.lattice[\'parity\']} {t.shape} {t.coords(0)[0]} {sorted(t.regions[\'T1\'])}"\n')
+D4BAD = ('# signet: out t\nimport json\nax = [{"name": n, "coords": [0.0, 1.0]} for n in ("distance", "azimuth", "altitude", "doppler")]\n'
+         'v = [[[[None, None], [None, None]], [[None, None], [None, None]]], [[[1.0, None], [None, None]], [[None, None], [None, None]]]]\n'
+         'json.dump({"value": {"axes": ax, "values": v, "lattice": {"type": "D4", "parity": 0}}}, open("bad.t.sig", "w"))\n')
+D4PY = ('# signet: out float::ok\nfrom signet import signals\nv = [[[[1.0 if i == 1 else None for l in range(1)] for k in range(1)] for j in range(1)] for i in range(2)]\n'
+        'ax = [("a", [0, 1]), ("b", [0]), ("c", [0]), ("d", [0])]\n'
+        'try:\n    signals.tessar(v, ax, lattice={"type": "D4", "parity": 0})\nexcept ValueError as e:\n    print(e)\nsignals.ok = 1.0\n')
+d = folder(extra=[('dw.py', D4W), ('dr.py', D4R), ('bad.py', D4BAD), ('dpy.py', D4PY),
+                  ('a.sg', 'run(dw)\nlet t = dw.t!\necho(regions(t), support(t, "distance"), peak(t, "doppler"))\n'
+                           'connect(t, dr.t)\nrun(dr)\necho(dr.lat!)\n'
+                           'connect(signature(t), dr.t)\nrun(dr)\necho(dr.lat!)\n'
+                           'connect(region(t, "T1"), dr.t)\nrun(dr)\necho(dr.lat!)\n'
+                           'sync(dw.t!)\nconnect(dw.t!, dr.t)\nrun(dr)\necho(dr.lat!)\n'),
+                  ('b.sg', 'run(bad)\necho(regions(bad.t!))\n'),
+                  ('p.sg', 'run(dpy)\n')])
+rc, o, e = sh(d, 'python3 signet.py a.sg')
+check('0.1.9.6 a D4 tessar through connect, signature (an odd crop flips the parity), region, peak, support and sync', rc == 0
+      and '= ["T1"], [15.0, 35.0], 2.0' in o and "dr.lat! = \"D4 0 (3, 3, 2, 4) 10.0 [(1, 1, 0, 0), (2, 0, 0, 0)]\"" in o
+      and "dr.lat! = \"D4 1 (2, 3, 2, 4) 20.0 [(0, 1, 0, 0), (1, 0, 0, 0)]\"" in o
+      and "dr.lat! = \"D4 0 (3, 3, 2, 4) 20.0 [(1, 1, 0, 0), (2, 0, 0, 0)]\"" in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py b.sg')
+check('0.1.9.6 a D4 tessar with an occupied cell of the wrong parity is refused, naming it',
+      rc != 0 and 'line 2: bad.t! is D4 (parity 0) but cell [1, 0, 0, 0] is occupied' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py p.sg')
+check('0.1.9.6 the Python helper refuses a D4 tessar of the wrong parity', rc == 0
+      and 'this tessar is D4 (parity 0) but cell [1, 0, 0, 0] is occupied' in o + e, o + e)
+if shutil.which('g++'):
+    D4CPP = ('// signet: in tessar::float::t, in tessar::complex::z, out text::report, out tessar::float::back, out tessar::complex::zback\n'
+             '#include <signet.hpp>\n#include <cstdio>\nint main() {\n    auto t = signet::in<signet::Tessar>("t");\n'
+             '    auto z = signet::in<signet::Tessar>("z");\n    auto e = t.extents();\n    char b[200];\n'
+             '    std::snprintf(b, sizeof b, "%s %d|%s %s|%zu %zu %zu %zu|%g|%d %g %g|%g", t.lattice.type.c_str(), t.lattice.parity,\n'
+             '                  t.units[0].c_str(), t.units[3].c_str(), e[0], e[1], e[2], e[3], t.data()[((1 * 3 + 1) * 2 + 0) * 4 + 0],\n'
+             '                  z.is_complex(), z.cat(0, 0, 0, 0).real(), z.cat(0, 0, 0, 0).imag(), z.cat(1, 0, 0, 0).imag());\n'
+             '    signet::out("report", std::string(b));\n    signet::out("back", t);\n    signet::out("zback", z);\n}\n')
+    ZW = ('# signet: out tessar::complex::z\nfrom signet import signals\n'
+          'signals.z = signals.tessar([[[[1 + 2j]]], [[[None]]]], [("a", [0, 1]), ("b", [0]), ("c", [0]), ("d", [0])])\n')
+    d = folder(extra=[('dw.py', D4W), ('dr.py', D4R), ('zw.py', ZW), ('d4.cpp', D4CPP),
+                      ('c.sg', 'run(dw)\nrun(zw)\nconnect(dw.t!, d4.t)\nconnect(zw.z!, d4.z)\nrun(d4)\necho(d4.report!)\n'
+                               'connect(d4.back!, dr.t)\nrun(dr)\necho(dr.lat!)\necho(support(d4.zback!, "a"))\n')])
+    rc, o, e = sh(d, 'python3 signet.py c.sg', timeout=300)
+    check('0.1.9.6 signet::Tessar: lattice, units, extents, data() and complex cells in; out() writes a tessar back', rc == 0
+          and 'd4.report! = "D4 0|m m/s|3 3 2 4|2|1 1 2|nan"' in o and "dr.lat! = \"D4 0 (3, 3, 2, 4) 10.0 [(1, 1, 0, 0), (2, 0, 0, 0)]\"" in o
+          and '= [-0.5, 0.5]' in o, o + e)
+else:
+    results.append(('0.1.9.6 signet::Tessar lattice', None, 'g++ not installed')); print('SKIP 0.1.9.6 signet::Tessar lattice (g++ not installed)')
+if shutil.which('julia'):
+    d = folder(extra=[('jd.jl', '# signet: out tessar::float::t\nusing Signet: signals, tessar\nA = fill(NaN, 2, 1, 1, 2); A[1, 1, 1, 1] = 3.0\n'
+                                'signals.t = tessar(A, [("a", [0, 1]), ("b", [0]), ("c", [0]), ("d", [0, 1])]; lattice=Dict("type" => "D4", "parity" => 0))\n'),
+                      ('jr.jl', '# signet: in tessar::float::t, out text::lat\nusing Signet: signals\nt = signals.t\n'
+                                'signals.lat = string(t.lattice["type"], " ", t.lattice["parity"])\n'),
+                      ('jb.jl', '# signet: out float::ok\nusing Signet: signals, tessar\nA = fill(NaN, 2, 1, 1, 1); A[2, 1, 1, 1] = 1.0\n'
+                                'try\n    tessar(A, [("a", [0, 1]), ("b", [0]), ("c", [0]), ("d", [0])]; lattice=Dict("type" => "D4", "parity" => 0))\n'
+                                'catch e\n    println(sprint(showerror, e))\nend\nsignals.ok = 1.0\n'),
+                      ('j.sg', 'run(jd)\nconnect(jd.t!, jr.t)\nrun(jr)\necho(jr.lat!)\nrun(jb)\n')])
+    rc, o, e = sh(d, 'python3 signet.py j.sg')
+    check('0.1.9.6 a D4 tessar in Julia: written, read back, and the wrong parity refused', rc == 0 and 'jr.lat! = "D4 0"' in o
+          and 'this tessar is D4 (parity 0) but cell [1, 0, 0, 0] is occupied' in o + e, o + e)
+else:
+    results.append(('0.1.9.6 a D4 tessar in Julia', None, 'julia not installed')); print('SKIP 0.1.9.6 a D4 tessar in Julia (julia not installed)')
 if shutil.which('julia'):
     d = folder(extra=[('jt.jl', '# signet: out tessar::float::t\nusing Signet: signals, tessar\nA = fill(NaN, 2, 1, 1, 1); A[2, 1, 1, 1] = 3.0\n'
                                 'signals.t = tessar(A, [("distance", [1, 2]), ("azimuth", [0]), ("altitude", [0]), ("doppler", [-5])]; regions=["T1" => [(2, 1, 1, 1)]])\n'),

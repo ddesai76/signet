@@ -22,6 +22,7 @@
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#whats-new-0196">What's new in 26.b.0.1.9.6</a></li>
 <li class="l3"><a href="#whats-new-0195">What's new in 26.b.0.1.9.5</a></li>
 <li class="l3"><a href="#whats-new-0194">What's new in 26.b.0.1.9.4</a></li>
 <li class="l3"><a href="#tessar">Tessar</a></li>
@@ -165,6 +166,37 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="whats-new-0196">What's new in 26.b.0.1.9.6</h3>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>signet::Tessar</code> in C++</td>
+<td><code>signet::in&lt;signet::Tessar&gt;("t")</code> reads a real tessar; <code>t.support("distance")</code>, <code>t.peak("doppler")</code>, <code>t.region(id)</code> and <code>t.regions()</code> work as they do in <span class="sn">Signet</span>, and <code>t.at(i, j, k, l)</code> reads one cell (NaN if empty)</td>
+</tr>
+<tr>
+<td>C++23</td>
+<td><span class="sn">Signet</span> compiles C++ modules as C++23 (<code>-std=c++2b</code> on a compiler too old to call it that). Where the standard library has <code>std::mdspan</code>, <code>t.view()[i, j, k, l]</code> is the tessar's cells as a 4-D view</td>
+</tr>
+<tr>
+<td>Bridges</td>
+<td>A module that is still running can hand a changing tessar to another: <code>signals.bridge("r1.live", t)</code> in Python rewrites the file whole, and <code>signet::bridge("r1.live", t)</code> in C++ reads the latest (false until it exists). A bridge isn't a Signal: Signet doesn't see or stamp it</td>
+</tr>
+<tr>
+<td>Lattice marker</td>
+<td>A tessar can say its data lies on the D4 lattice, a checkerboard of cells: <code>"lattice": {"type": "D4", "parity": 0}</code> (see <a href="#tessar">Tessar</a>). Written with <code>signals.tessar(…, lattice={"type": "D4", "parity": 0})</code> in Python and <code>tessar(…; lattice=Dict("type" => "D4", "parity" => 0))</code> in Julia</td>
+</tr>
+<tr>
+<td>More of <code>signet::Tessar</code></td>
+<td>Read without copying: <code>t.data()</code> (the cells, axis 0 outermost), <code>t.extents()</code>, <code>t.units</code>, <code>t.lattice.type</code> and <code>.parity</code>. Complex tessars too: <code>t.is_complex()</code>, <code>t.cat(i, j, k, l)</code> (<code>{NaN, NaN}</code> if empty). <code>signet::out("t", t)</code> writes a tessar, empty cells as <code>null</code>. A C++ module can <code>#include</code> a header kept beside it</td>
+</tr>
+</tbody>
+</table>
 <h3 id="whats-new-0195">What's new in 26.b.0.1.9.5</h3>
 <table>
 <thead>
@@ -221,7 +253,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tbody>
 </table>
 <p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. For now they work on tessars only; series and vectors are planned.</p>
-<h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5)</h3>
+<h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5; lattice 26.b.0.1.9.6)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
  "values": [[[[null, 1.0, …]]]],
@@ -282,6 +314,7 @@ for i = 0:length(regions(t)) - 1
     r = region(t, regions(t)[i])
     echo(regions(t)[i], support(r, "distance")[0], peak(r, "doppler"))
 next i</code></pre>
+<p>A tessar can carry an optional lattice marker, <code>"lattice": {"type": "D4", "parity": 0}</code>. A D4 tessar is a checkerboard: only cells whose indices, counted from 0, add up to a number of that parity (0 even, 1 odd) may be occupied, the rest staying <code>null</code>. This is how hyperdiamond, an independent C++ library for 4-D data on the D4 lattice, exchanges its data as an ordinary tessar. <span class="sn">Signet</span> refuses a D4 tessar with an occupied cell of the wrong parity, naming it (<code>line 7: perception.front! is D4 (parity 0) but cell [3, 0, 0, 0] is occupied</code>), and keeps the marker through stamps, <code>connect</code>, <code>route</code>, <code>region</code>, <code>sync</code> and <code>window</code>. <code>signature</code> flips the parity when its crop starts at an odd index sum, so every cell keeps its meaning. A D4 tessar's 1,000,000-cell limit counts only its lattice cells. With no marker, or <code>{"type": "Z4"}</code>, every cell may be occupied.</p>
 <h3 id="whats-new">What's new in 26.b.0.1.9</h3>
 <p>Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):</p>
 <table>
@@ -516,7 +549,7 @@ signals.total = sum(signals.v)
 <tr>
 <td>C, C++</td>
 <td><code>.c</code>, <code>.cpp</code></td>
-<td>Compiled by <span class="sn">Signet</span> (C11, C++17)</td>
+<td>Compiled by <span class="sn">Signet</span> (C11, C++23)</td>
 </tr>
 <tr>
 <td>Rust</td>
@@ -602,7 +635,7 @@ main = do
 </table>
 <p>The helpers only change when <span class="sn">Signet</span> does, so export them again after updating. To compile a module yourself and check it for errors before wiring it in:</p>
 <pre><code class="language-sh">gcc -O2 -std=c11 -I include module.c -o module -lm
-g++ -O2 -std=c++17 -I include module.cpp -o module
+g++ -O2 -std=c++23 -I include module.cpp -o module
 
 # Rust: build the library once, then each module
 rustc --edition 2021 -O --crate-type rlib --crate-name signet include/signet.rs -o include/libsignet.rlib

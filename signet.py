@@ -1390,8 +1390,8 @@ _TESS_MAX = 1_000_000          # cells in one tessar, kept in its .sig; larger o
 
 def _tessar_parts(v):
     """(axis names, kind) of a valid tessar, kind "float" or "complex", or None. The first axis is its domain."""
-    if not isinstance(v, dict) or not {"axes", "values"} <= set(v) <= {"axes", "values", "regions"} \
-            or not isinstance(v["axes"], list) or len(v["axes"]) != 4:
+    if not isinstance(v, dict) or not {"axes", "values"} <= set(v) <= {"axes", "values", "regions", "lattice"} \
+            or not isinstance(v["axes"], list) or len(v["axes"]) != 4 or ("lattice" in v and not _lattice_ok(v["lattice"])):
         return None
     vals = v["values"]
     if isinstance(vals, list):
@@ -1415,6 +1415,39 @@ def _tessar_parts(v):
     return (names, kind) if len(set(names)) == 4 else None
 
 
+def _lattice_ok(m) -> bool:
+    """A tessar's lattice marker: {"type": "Z4"} (every cell, the default) or {"type": "D4", "parity": 0 or 1}."""
+    return isinstance(m, dict) and m.get("type") in ("Z4", "D4") and set(m) <= {"type", "parity"} \
+        and ("parity" in m or m["type"] == "Z4") and m.get("parity", 0) in (0, 1) and type(m.get("parity", 0)) is int
+
+
+def _d4(v):
+    """A D4 tessar's parity (the index sum of its occupied cells, mod 2), else None."""
+    m = v.get("lattice") if isinstance(v, dict) else None
+    return m["parity"] if isinstance(m, dict) and m.get("type") == "D4" else None
+
+
+def _lattice_bad(v):
+    """The first occupied cell of a D4 tessar with the wrong parity, as [i, j, k, l], else None."""
+    p = _d4(v)
+    if p is None:
+        return None
+    shape, cells = _tess_cells(v)
+    n1, n2, n3 = shape[1:]
+    for n, c in enumerate(cells):
+        idx = (n // (n1 * n2 * n3), n // (n2 * n3) % n1, n // n3 % n2, n % n3)
+        if c is not None and sum(idx) % 2 != p:
+            return list(idx)
+    return None
+
+
+def _lattice_check(v, what: str) -> None:
+    """Refuses a D4 tessar with an occupied cell of the wrong parity: ValueError, naming what and the cell."""
+    bad = _lattice_bad(v)
+    if bad is not None:
+        raise ValueError(f"{what} is D4 (parity {_d4(v)}) but cell {bad} is occupied")
+
+
 def _regions_ok(regions, vals, shape) -> bool:
     """A tessar's regions, [{"id", "cells": [[i, j, k, l], ...]}]: named, each cell occupied and in one region only."""
     if not isinstance(regions, list):
@@ -1433,10 +1466,10 @@ def _regions_ok(regions, vals, shape) -> bool:
     return True
 
 
-def _tess_cap(n: int, line: int) -> None:
-    if n > _TESS_MAX:
-        raise SignalError(line, f"a tessar holds at most {_TESS_MAX:,} cells, got {n:,} (larger ones need a .npy sidecar, "
-                                "which isn't supported yet)")
+def _tess_cap(n: int, line: int, d4: bool = False) -> None:
+    if (n + 1) // 2 > _TESS_MAX if d4 else n > _TESS_MAX:          # a D4 tessar counts its lattice cells, half of them
+        raise SignalError(line, f"a tessar holds at most {_TESS_MAX:,} cells{' on its D4 lattice' if d4 else ''}, got "
+                                f"{(n + 1) // 2 if d4 else n:,} (larger ones need a .npy sidecar, which isn't supported yet)")
 
 
 def _reshape(flat: list, shape) -> list:
@@ -1477,6 +1510,10 @@ def _as_tessar(sv: _SV, line: int, who: str) -> dict:
     """A tessar value from a tessar or a 4-D vector v (axes axis0 to axis3, indexed from 0; v[i, j, k, l] is cell i, j, k, l)."""
     v = sv.value
     if not sv.file and _tessar_parts(v):
+        try:
+            _lattice_check(v, f"{who}: {sv.source or 'this tessar'}")
+        except ValueError as e:
+            raise SignalError(line, str(e))
         return v
     shape = None if sv.file else _real_array(v, 4) if isinstance(v, list) else \
         _real_array(v["re"], 4) if _complex_depth(v) == 4 else None
@@ -1543,6 +1580,8 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
         keep = {((i * n1 + j) * n2 + k) * n3 + m for i, j, k, m in hit["cells"]}
         one = _tess_value(v["axes"], shape, [c if n in keep else None for n, c in enumerate(cells)])
         one["regions"] = [hit]
+        if "lattice" in v:
+            one["lattice"] = dict(v["lattice"])
         return _SV(one, infer_type(one))
     if name in ("support", "signature") and len(args) == 1:
         box = _tess_bounds(shape, cells)
@@ -1559,6 +1598,10 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
         if v.get("regions"):              # their cells, counted from the crop's corner
             lo = [b[0] for b in box]
             sig["regions"] = [{"id": t["id"], "cells": [[x - o for x, o in zip(c, lo)] for c in t["cells"]]} for t in v["regions"]]
+        if "lattice" in v:                # cells keep their meaning: an odd corner flips the parity
+            sig["lattice"] = dict(v["lattice"])
+            if _d4(v) is not None and sum(b[0] for b in box) % 2:
+                sig["lattice"]["parity"] = 1 - sig["lattice"]["parity"]
         return _SV(sig, infer_type(sig))
     i = _tess_axis(v, args[1], line, name)
     ax = v["axes"][i]
@@ -1798,7 +1841,7 @@ def _typed(words, sv: _SV, line: int) -> _SV:
     if words[:1] == ["tessar"] and not sv.file and not _tessar_parts(sv.value) and (isinstance(sv.value, (list, dict))):
         sv = _SV(_as_tessar(sv, line, "::".join(words)), "", sv.source)      # a 4-D vector, with indexed axes
     if words[:1] == ["tessar"] and _tessar_parts(sv.value):
-        _tess_cap(math.prod(_tess_cells(sv.value)[0]), line)
+        _tess_cap(math.prod(_tess_cells(sv.value)[0]), line, _d4(sv.value) is not None)
     if words[:4] == ["vector"] * 4 and not sv.file and _tessar_parts(sv.value):
         sv = _SV(_flip4(sv.value["values"]), "", sv.source)                    # a tessar's cells, as a 4-D vector
     if not type_ok(words, sv):
@@ -3656,6 +3699,11 @@ def source_value(path: str, label: str, ref: str) -> _SV:
     if obj.get("type") == "hex" and type(v) is int and 0 <= v <= _HEX_MAX:
         v = Hex(v)
     v = _bits_from(str(obj.get("type") or ""), v)
+    if _tessar_parts(v):
+        try:
+            _lattice_check(v, _bang(ref))
+        except ValueError as e:
+            raise LookupError(str(e))
     return _SV(v, str(obj.get("type") or ""), label, path=path, stamp=obj["hash"])
 
 
@@ -4663,6 +4711,22 @@ def _flat_shape(t: str, v):
             return "xs", [w[1], str(len(x))] + [_flat_item(e, True) for e in x] + [_flat_item(e, True) for e in vals]
         return "xc", [w[1], str(len(x))] + [_flat_item(e, True) for e in x] + \
             [_flat_item(e, True) for p in zip(vals["re"], vals["im"]) for e in p]
+    kind = (_tessar_parts(v) or (None, ""))[1] if w[0] == "tessar" else ""
+    if kind and (w[1:] in ([], ["num"], ["hypercomplex"]) or w[1:] in (["float"], ["real"]) and kind == "float"
+                 or w[1:] == ["complex"] and kind == "complex"):
+        toks = []
+        for a in v["axes"]:
+            toks += [_flat_tok(a["name"].lower()), str(len(a["coords"]))] + [_flat_item(c, True) for c in a["coords"]]
+        cells = _tess_cells(v)[1]
+        toks += [_flat_item(c, True) for c in cells] if kind == "float" else \
+            [_flat_item(None if c is None else x, True) for c in cells for x in ((c.real, c.imag) if c is not None else (0, 0))]
+        regions = v.get("regions", [])
+        toks.append(str(len(regions)))
+        for g in regions:
+            toks += [_flat_tok(g["id"]), str(len(g["cells"]))] + [str(x) for c in g["cells"] for x in c]
+        m = v.get("lattice") or {"type": "Z4"}
+        toks += [_flat_tok(a.get("units", "")) for a in v["axes"]] + [m["type"], str(m.get("parity", 0))]
+        return ("ts" if kind == "float" else "tc"), toks
     return "json", [_flat_tok(json.dumps(v, ensure_ascii=False, separators=(",", ":")))]
 
 
@@ -4670,7 +4734,9 @@ def flat_inputs(inputs: dict) -> str:
     """The run's inputs as plain text, one line per input: name, type, shape, data (tab separated).
     Shapes: s scalar, c complex, q quaternion (w x y z), v vector, vc complex vector, vq quaternion vector,
     xs real series, xc complex series, xq quaternion series (domain, n, x..., values...), st stream (the .sig
-    files it is read from), json (anything else: the JSON text).
+    files it is read from), ts real tessar (per axis: name, n, coords...; the cells, axis 0 outermost; then the
+    regions: their count, and per region id, n, i j k l...; then each axis' units and the lattice, Z4 or D4, and
+    its parity), tc complex tessar (the same, each cell re im), json (anything else: the JSON text).
     Data tokens are separated by spaces; null is nan."""
     lines = []
     for name, obj in inputs.items():
@@ -4842,9 +4908,10 @@ class Series:
 class Tessar:
     """A dense 4-D array with named axes, the first its domain: values[i][j][k][l], None or NaN an empty cell.
     axes: four (name, coords) or (name, coords, units), or dicts with those keys. A numpy array keeps its axis order.
-    regions: optional {id: [(i, j, k, l), ...]}, the occupied cells each region holds (from 0; a cell in one region only)."""
+    regions: optional {id: [(i, j, k, l), ...]}, the occupied cells each region holds (from 0; a cell in one region only).
+    lattice: optional {"type": "D4", "parity": 0 or 1}: only cells whose index sum has that parity may be occupied."""
 
-    def __init__(self, values, axes, regions=None):
+    def __init__(self, values, axes, regions=None, lattice=None):
         if hasattr(values, "tolist"):
             values = values.tolist()
         self.axes = []
@@ -4859,13 +4926,31 @@ class Tessar:
             self.axes.append(e)
         if len(self.axes) != 4 or len({a["name"] for a in self.axes}) != 4:
             raise ValueError("a tessar has four axes with different names")
-        self._js = _out(values)
+        try:      # plain nested lists of finite floats, ints and None go as they are: a radar frame is 262,144 cells
+            plain = all(e is None or (type(e) is float and math.isfinite(e)) or type(e) is int
+                        for p in values for q in p for r in q for e in r)
+        except TypeError:
+            plain = False
+        self._js = values if plain and isinstance(values, list) else _out(values)
         self.shape = _real(self._js["re"] if isinstance(self._js, dict) else self._js, 4)
         want = tuple(len(a["coords"]) for a in self.axes)
         if self.shape != want:
             raise ValueError(f"tessar values must be 4-D and shaped like its axes, {want}")
-        if math.prod(want) > 1_000_000:
-            raise ValueError(f"a tessar holds at most 1,000,000 cells, got {math.prod(want):,}")
+        lat = dict(lattice) if lattice else None
+        if lat is not None and not (lat.get("type") in ("Z4", "D4") and set(lat) <= {"type", "parity"}
+                                    and ("parity" in lat or lat["type"] == "Z4") and lat.get("parity", 0) in (0, 1)):
+            raise ValueError(f"bad lattice {lattice!r}: {{'type': 'D4', 'parity': 0 or 1}} or {{'type': 'Z4'}}")
+        d4 = lat is not None and lat["type"] == "D4"
+        cells = (math.prod(want) + 1) // 2 if d4 else math.prod(want)    # a D4 tessar counts its lattice cells
+        if cells > 1_000_000:
+            raise ValueError(f"a tessar holds at most 1,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
+        if d4:
+            occ = self._js["re"] if isinstance(self._js, dict) else self._js
+            bad = next(([i, j, k, m] for i, p in enumerate(occ) for j, q in enumerate(p) for k, r in enumerate(q)
+                        for m, e in enumerate(r) if e is not None and (i + j + k + m) % 2 != lat["parity"]), None)
+            if bad:
+                raise ValueError(f"this tessar is D4 (parity {lat['parity']}) but cell {bad} is occupied")
+        self.lattice = lat
         self.values, self.domain = values, self.axes[0]["name"]
         self.names = [a["name"] for a in self.axes]
         self.regions = {}
@@ -4884,6 +4969,8 @@ class Tessar:
         js = {"axes": self.axes, "values": self._js}
         if self.regions:
             js["regions"] = [{"id": k, "cells": [list(c) for c in v]} for k, v in self.regions.items()]
+        if self.lattice:
+            js["lattice"] = self.lattice
         return js
 
     def __repr__(self):
@@ -4981,6 +5068,11 @@ class _StreamOut:
 
 def _fin(e):
     return None if e is None or not math.isfinite(e) else e
+
+
+def _tok(s):
+    """A text as one space-free token, as in .inputs.txt (empty is \\e)."""
+    return "\\e" if s == "" else s.replace("\\", "\\\\").replace(" ", "\\s").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
 
 
 class Bus(dict):
@@ -5097,7 +5189,7 @@ def _series(v):
 
 
 def _tessar(v):
-    if not (isinstance(v, dict) and {"axes", "values"} <= set(v) <= {"axes", "values", "regions"}
+    if not (isinstance(v, dict) and {"axes", "values"} <= set(v) <= {"axes", "values", "regions", "lattice"}
             and isinstance(v["axes"], list) and len(v["axes"]) == 4):
         return None
     return "complex" if _cdepth(v["values"]) == 4 else "float" if _real(v["values"], 4) is not None else None
@@ -5213,7 +5305,7 @@ def _in(entry):
     if words[:1] == ["tessar"] and isinstance(v, dict):
         vals = v["values"]
         return Tessar(_cplx(vals["re"], vals["im"]) if isinstance(vals, dict) else _nan(vals), v["axes"],
-                      {t["id"]: t["cells"] for t in v.get("regions", [])})
+                      {t["id"]: t["cells"] for t in v.get("regions", [])}, v.get("lattice"))
     if _qdepth(v) is not None:
         return _quats(v)
     if ("complex" in words or "hypercomplex" in words) and isinstance(v, dict):
@@ -5247,7 +5339,7 @@ class _Signals:
 
     def write(self, port, value, type=None):
         """Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given."""
-        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "bridge"):
             raise ValueError(f"{port!r} can't be a port name")
         js = _out(value)
         if type:
@@ -5279,14 +5371,33 @@ class _Signals:
         """A series to write: signals.out = signals.series(v, domain="time", start=0.0, step=0.1)."""
         return Series(values, domain, x=x, start=start, step=step)
 
-    def tessar(self, values, axes, regions=None):
-        """A tessar to write: signals.out = signals.tessar(v, [("distance", r, "m"), ...], {"T12345": [(i, j, k, l)]})."""
-        return Tessar(values, axes, regions)
+    def tessar(self, values, axes, regions=None, lattice=None):
+        """A tessar to write: signals.out = signals.tessar(v, [("distance", r, "m"), ...], {"T12345": [(i, j, k, l)]});
+        lattice={"type": "D4", "parity": 0} for data on the D4 lattice (a checkerboard)."""
+        return Tessar(values, axes, regions, lattice)
+
+    def bridge(self, path, t):
+        """Rewrite path with tessar t, whole, for a module reading it as both run (signet::bridge in C++).
+        Not a Signal: Signet doesn't see it. One line, as in .inputs.txt."""
+        if not isinstance(t, Tessar) or isinstance(t._js, dict):
+            raise TypeError("bridge takes a real tessar")
+        toks = []
+        for a in t.axes:
+            toks += [a["name"], str(len(a["coords"]))] + [repr(float(c)) for c in a["coords"]]
+        toks += ["nan" if e is None else repr(float(e)) for p in t._js for q in p for r in q for e in r]
+        toks.append(str(len(t.regions)))
+        for k, cells in t.regions.items():
+            toks += [k, str(len(cells))] + [str(x) for c in cells for x in c]
+        lat = t.lattice or {"type": "Z4"}
+        toks += [_tok(a.get("units", "")) for a in t.axes] + [lat["type"], str(lat.get("parity", 0))]
+        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            f.write("\t".join(("bridge", "tessar::float", "ts", " ".join(toks))) + "\n")
+        os.replace(path + ".tmp", path)
 
     def stream(self, port, domain="time", window=1024):
         """An output stream, <prefix>-<module>.<port>.sig: out = signals.stream("volts"); out.write(t, v).
         It keeps the last `window` samples; Signet stamps it when the module ends."""
-        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "bridge"):
             raise ValueError(f"{port!r} can't be a port name")
         if not isinstance(domain, str) or not _PORT.match(domain) or domain.lower() in _WORDS:
             raise ValueError(f"bad stream domain {domain!r}")
@@ -5339,15 +5450,17 @@ function series(values::AbstractVector; domain::AbstractString, x=nothing, start
 end
 
 # A dense 4-D array with named axes, the first its domain: values[i, j, k, l], NaN an empty cell.
-# regions: id => the cells (i, j, k, l) it holds, from 1, in order.
+# regions: id => the cells (i, j, k, l) it holds, from 1, in order. lattice: empty (Z4), or "type" => "D4", "parity" => 0 or 1
+# (the index sum, counted from 0, of the occupied cells, mod 2).
 struct Tessar
     axes::Vector{Dict{String,Any}}
     values::Array{<:Number,4}
     regions::Vector{Pair{String,Vector{NTuple{4,Int}}}}
+    lattice::Dict{String,Any}
 end
 
 # axes: four (name, coords) or (name, coords, units), or Dicts with those keys; regions: id => [(i, j, k, l), ...]
-function tessar(values::AbstractArray{<:Number,4}, spec; regions=Pair{String,Vector{NTuple{4,Int}}}[])
+function tessar(values::AbstractArray{<:Number,4}, spec; regions=Pair{String,Vector{NTuple{4,Int}}}[], lattice=nothing)
     ax = Dict{String,Any}[]
     for a in spec
         d = a isa AbstractDict ? Dict{String,Any}(string(k) => e for (k, e) in a) : Dict{String,Any}(zip(("name", "coords", "units"), a))
@@ -5359,12 +5472,26 @@ function tessar(values::AbstractArray{<:Number,4}, spec; regions=Pair{String,Vec
     end
     (length(ax) == 4 && length(unique(a["name"] for a in ax)) == 4) || error("a tessar has four axes with different names")
     size(values) == Tuple(length(a["coords"]) for a in ax) || error("tessar values must be shaped like its axes")
-    length(values) <= 1_000_000 || error("a tessar holds at most 1,000,000 cells, got $(length(values))")
+    lat = lattice === nothing ? Dict{String,Any}() : Dict{String,Any}(string(k) => e for (k, e) in lattice)
+    isempty(lat) || (get(lat, "type", "") in ("Z4", "D4") && issubset(keys(lat), ("type", "parity")) &&
+                     (lat["type"] == "Z4" || get(lat, "parity", -1) in (0, 1))) || error("bad lattice $lattice")
+    d4 = get(lat, "type", "") == "D4"
+    cells = d4 ? (length(values) + 1) ÷ 2 : length(values)          # a D4 tessar counts its lattice cells
+    cells <= 1_000_000 || error("a tessar holds at most 1,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
+    if d4
+        for I in CartesianIndices(values)
+            c = values[I]
+            if !(c isa AbstractFloat && isnan(c)) && !(c isa Complex && isnan(real(c))) && isodd(sum(Tuple(I)) - 4 + lat["parity"])
+                error("this tessar is D4 (parity $(lat["parity"])) but cell $(collect(Tuple(I)) .- 1) is occupied")
+            end
+        end
+    end
+    get(lat, "type", "") == "Z4" && (lat = Dict{String,Any}())
     tr = [String(k) => [NTuple{4,Int}(c) for c in cs] for (k, cs) in regions]
     for (k, cs) in tr
         (occursin(PORT, k) && !isempty(cs) && all(c -> checkbounds(Bool, values, c...), cs)) || error("bad region $k")
     end
-    Tessar(ax, collect(values), tr)
+    Tessar(ax, collect(values), tr, lat)
 end
 
 # Nested JSON lists, values[i][j][k][l], as a 4-D array; null -> NaN
@@ -5432,7 +5559,8 @@ function invalue(v, t::AbstractString)
     elseif !isempty(words) && words[1] == "tessar" && v isa Dict
         vals = v["values"]
         tr = [String(t["id"]) => [Tuple(Int.(c) .+ 1) for c in t["cells"]] for t in get(v, "regions", [])]
-        return tessar(vals isa Dict ? complex.(tessarray(vals["re"]), tessarray(vals["im"])) : tessarray(vals), v["axes"]; regions=tr)
+        return tessar(vals isa Dict ? complex.(tessarray(vals["re"]), tessarray(vals["im"])) : tessarray(vals), v["axes"]; regions=tr,
+                      lattice=get(v, "lattice", nothing))
     elseif !isempty(words) && words[1] == "range" && v isa Dict
         return (v["lo"], v["hi"])
     elseif !isempty(words) && words[1] == "stream" && v isa Dict
@@ -5530,6 +5658,7 @@ jsonable(v::Tessar) = begin
     d = Dict{String,Any}("axes" => v.axes, "values" => (eltype(v.values) <: Complex ?
         Dict("re" => nest(c -> jsonable(real(c)), v.values), "im" => nest(c -> jsonable(imag(c)), v.values)) : nest(jsonable, v.values)))
     isempty(v.regions) || (d["regions"] = [Dict("id" => k, "cells" => [collect(c) .- 1 for c in cs]) for (k, cs) in v.regions])
+    isempty(v.lattice) || (d["lattice"] = v.lattice)
     d
 end
 jsonable(v::AbstractFloat) = isfinite(v) ? v : nothing
@@ -5670,7 +5799,7 @@ end
 
 end # module
 '''
-_CPP_HELPER = r'''// signet.hpp:  SIGNALS FOR C++ MODULES (C++17, standard library only)
+_CPP_HELPER = r'''// signet.hpp:  SIGNALS FOR C++ MODULES (C++23, standard library only)
 // AUTHOR:      DANIEL DESAI
 // UPDATED:     2026-11-17
 // VERSION:     0.7.0
@@ -5680,7 +5809,14 @@ _CPP_HELPER = r'''// signet.hpp:  SIGNALS FOR C++ MODULES (C++17, standard libra
 // Outputs: signet::out("power", power, "float"). The type is optional.
 
 #pragma once
+#if __has_include(<version>)
+#include <version>
+#endif
+#if defined(__cpp_lib_mdspan)                   // view(): where the standard library has std::mdspan
+#include <mdspan>
+#endif
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -5709,6 +5845,88 @@ using ComplexSeries = SeriesOf<std::complex<double>>;
 using Complex = std::complex<double>;
 struct Quaternion { double w = 0, x = 0, y = 0, z = 0; };      // w + xi + yj + zk
 using QuaternionSeries = SeriesOf<Quaternion>;
+
+// A real tessar: four named axes (the first its domain), its cells with axis 0 outermost (NaN is empty), and its
+// regions, id -> cells (i, j, k, l) from 0. support, peak, region and regions work as they do in Signet.
+// A tessar's lattice: Z4 (every cell) or D4 (only cells whose index sum has this parity)
+struct Lattice {
+    std::string type = "Z4";
+    int parity = 0;
+};
+
+struct Tessar {
+    std::vector<std::string> names;
+    std::vector<std::vector<double>> coords;
+    std::vector<double> cells;                  // NaN if empty; a complex tessar's real parts
+    std::vector<std::pair<std::string, std::vector<std::array<size_t, 4>>>> regs;
+    std::vector<std::string> units = std::vector<std::string>(4);
+    std::vector<double> imag;                   // a complex tessar's imaginary parts; empty if real
+    Lattice lattice;
+
+    // Read-only, without copying: the cells, axis 0 outermost, and the four extents
+    const double* data() const { return cells.data(); }
+    const double* imag_data() const { return imag.empty() ? nullptr : imag.data(); }
+    std::array<size_t, 4> extents() const { return {coords[0].size(), coords[1].size(), coords[2].size(), coords[3].size()}; }
+    bool is_complex() const { return !imag.empty(); }
+    // One cell as complex: {NaN, NaN} if empty
+    std::complex<double> cat(size_t i, size_t j, size_t k, size_t l) const {
+        size_t n = i * stride(0) + j * stride(1) + k * stride(2) + l;
+        return {cells.at(n), imag.empty() ? (std::isnan(cells[n]) ? NAN : 0.0) : imag.at(n)};
+    }
+
+    size_t axis(const std::string& a) const {
+        for (size_t k = 0; k < names.size(); k++) if (names[k] == a) return k;
+        throw std::invalid_argument("this tessar has no axis " + a);
+    }
+    size_t stride(size_t k) const { size_t s = 1; for (size_t m = k + 1; m < 4; m++) s *= coords[m].size(); return s; }
+    // One cell: at(i, j, k, l); NaN if empty
+    double at(size_t i, size_t j, size_t k, size_t l) const { return cells.at(i * stride(0) + j * stride(1) + k * stride(2) + l); }
+#if defined(__cpp_lib_mdspan)
+    // The cells as a 4-D view: view()[i, j, k, l]
+    auto view() const { return std::mdspan(cells.data(), coords[0].size(), coords[1].size(), coords[2].size(), coords[3].size()); }
+#endif
+    std::vector<std::string> regions() const { std::vector<std::string> r; for (const auto& g : regs) r.push_back(g.first); return r; }
+    // [lo, hi]: how far the occupied cells reach on an axis, to their edges; NaN, NaN if none is occupied
+    std::array<double, 2> support(const std::string& a) const {
+        const size_t k = axis(a), st = stride(k), n = coords[k].size();
+        size_t lo = n, hi = 0;
+        for (size_t c = 0; c < cells.size(); c++)
+            if (!std::isnan(cells[c])) { size_t j = c / st % n; lo = std::min(lo, j); hi = std::max(hi, j); }
+        if (lo == n) return {NAN, NAN};
+        const auto& x = coords[k];
+        auto edge = [&](size_t j, int s) {      // midway to the neighbour; past the ends, as far
+            long m = (long)j + s;
+            if (m >= 0 && m < (long)n) return (x[j] + x[m]) / 2;
+            return n > 1 ? x[j] + (x[j] - x[j - s]) / 2 : x[j] + s / 2.0;
+        };
+        double a0 = edge(lo, -1), a1 = edge(hi, 1);
+        return {std::min(a0, a1), std::max(a0, a1)};
+    }
+    // The strongest cell's coordinate on an axis; NaN if none is occupied
+    double peak(const std::string& a) const {
+        const size_t k = axis(a), st = stride(k), n = coords[k].size();
+        std::vector<double> best(n, -1);
+        for (size_t c = 0; c < cells.size(); c++)
+            if (!std::isnan(cells[c])) best[c / st % n] = std::max(best[c / st % n], std::fabs(cells[c]));
+        size_t j = std::max_element(best.begin(), best.end()) - best.begin();
+        return best[j] < 0 ? NAN : coords[k][j];
+    }
+    // Only that region's cells
+    Tessar region(const std::string& id) const {
+        for (const auto& g : regs) {
+            if (g.first != id) continue;
+            Tessar t{names, coords, std::vector<double>(cells.size(), NAN), {g}, units,
+                     imag.empty() ? std::vector<double>{} : std::vector<double>(imag.size(), NAN), lattice};
+            for (const auto& c : g.second) {
+                size_t n = c[0] * stride(0) + c[1] * stride(1) + c[2] * stride(2) + c[3];
+                t.cells[n] = cells[n];
+                if (!imag.empty()) t.imag[n] = imag[n];
+            }
+            return t;
+        }
+        throw std::invalid_argument("this tessar has no region " + id);
+    }
+};
 
 // This run's celerity (SIGNET_CELERITY), or 0 when nothing sets one.
 inline double celerity() {
@@ -5881,6 +6099,42 @@ template <> struct Reader<Series> {
         return s;
     }
 };
+template <> struct Reader<Tessar> {
+    static Tessar read(const std::string& n, const Record& r) {
+        if (r.shape != "ts" && r.shape != "tc") wrong(n, r, "a tessar");
+        const bool cx = r.shape == "tc";
+        Tessar t;
+        size_t i = 0, cells = 1;
+        for (int k = 0; k < 4; k++) {
+            t.names.push_back(unescape(r.tok.at(i++)));
+            size_t m = std::strtoul(r.tok.at(i++).c_str(), nullptr, 10);
+            std::vector<double> x;
+            for (size_t j = 0; j < m; j++) x.push_back(num(r.tok.at(i++)));
+            t.coords.push_back(x);
+            cells *= m;
+        }
+        for (size_t c = 0; c < cells; c++) {
+            t.cells.push_back(num(r.tok.at(i++)));
+            if (cx) t.imag.push_back(num(r.tok.at(i++)));
+        }
+        size_t g = std::strtoul(r.tok.at(i++).c_str(), nullptr, 10);
+        for (size_t q = 0; q < g; q++) {
+            std::string id = unescape(r.tok.at(i++));
+            size_t m = std::strtoul(r.tok.at(i++).c_str(), nullptr, 10);
+            std::vector<std::array<size_t, 4>> cs;
+            for (size_t j = 0; j < m; j++, i += 4)
+                cs.push_back({std::strtoul(r.tok.at(i).c_str(), nullptr, 10), std::strtoul(r.tok.at(i + 1).c_str(), nullptr, 10),
+                              std::strtoul(r.tok.at(i + 2).c_str(), nullptr, 10), std::strtoul(r.tok.at(i + 3).c_str(), nullptr, 10)});
+            t.regs.emplace_back(id, cs);
+        }
+        if (i + 6 <= r.tok.size()) {             // each axis' units, then the lattice and its parity
+            for (int k = 0; k < 4; k++) t.units[k] = unescape(r.tok[i++]);
+            t.lattice.type = r.tok[i++];
+            t.lattice.parity = std::atoi(r.tok[i++].c_str());
+        }
+        return t;
+    }
+};
 template <> struct Reader<ComplexSeries> {
     static ComplexSeries read(const std::string& n, const Record& r) {
         need(n, r, "xc", "a complex series");
@@ -5893,6 +6147,24 @@ template <> struct Reader<ComplexSeries> {
         return s;
     }
 };
+
+// A bridge file another module rewrites as both run (signals.bridge in Python): its latest tessar into t;
+// false if it isn't there yet
+inline bool bridge(const std::string& path, Tessar& t) {
+    std::ifstream f(path);
+    std::string line;
+    if (!f || !std::getline(f, line)) return false;
+    std::vector<std::string> field;
+    size_t a = 0, b;
+    while ((b = line.find('\t', a)) != std::string::npos && field.size() < 3) { field.push_back(line.substr(a, b - a)); a = b + 1; }
+    field.push_back(line.substr(a));
+    if (field.size() != 4) return false;
+    Record r{field[1], field[2], {}};
+    std::istringstream words(field[3]);
+    for (std::string w; words >> w;) r.tok.push_back(w);
+    t = Reader<Tessar>::read(path, r);
+    return true;
+}
 
 // JSON text for the values written to a .sig; NaN and infinity become null, a float always shows a "."
 inline std::string jnum(double d) {
@@ -5975,10 +6247,11 @@ inline const bool terminate_installed = [] {
 }  // namespace detail
 
 inline bool has(const std::string& name) { return detail::inputs().count(name) > 0; }
+using detail::bridge;
 
 // An input by name: in<double>("v"), in<long long>("n"), in<bool>, in<std::string>, in<std::complex<double>>,
 // in<signet::Quaternion>, in<std::vector<double>> (or int, std::string, complex, Quaternion), in<signet::Series>,
-// in<signet::ComplexSeries>, in<signet::QuaternionSeries>
+// in<signet::ComplexSeries>, in<signet::QuaternionSeries>, in<signet::Tessar> (a real one)
 template <class T> T in(const std::string& name) { return detail::Reader<T>::read(name, detail::get(name)); }
 
 // Outputs. The type is optional ("float", "vector::float", ...); a float type turns whole numbers into floats.
@@ -5993,6 +6266,61 @@ inline void out(const std::string& name, Complex v, const std::string& type = "c
 inline void out(const std::string& name, Quaternion v, const std::string& type = "quaternion") { detail::emit(name, detail::jquat(v), type); }
 inline void out(const std::string& name, const std::vector<Quaternion>& v, const std::string& type = "vector::quaternion") {
     detail::emit(name, detail::jquats(v), type);
+}
+// A tessar: NaN cells are written as null; a D4 tessar's occupied cells must have its parity
+inline void out(const std::string& name, const Tessar& t) {
+    const auto e = t.extents();
+    const size_t n = e[0] * e[1] * e[2] * e[3];
+    const bool d4 = t.lattice.type == "D4";
+    if (t.names.size() != 4 || t.cells.size() != n || (t.is_complex() && t.imag.size() != n))
+        throw std::invalid_argument("output " + name + ": a tessar's cells must be shaped like its axes");
+    if ((d4 ? (n + 1) / 2 : n) > 1000000)
+        throw std::invalid_argument("output " + name + ": a tessar holds at most 1,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
+    auto nested = [&](const std::vector<double>& v) {
+        std::string s = "[";
+        for (size_t i = 0; i < e[0]; i++) {
+            s += i ? ",[" : "[";
+            for (size_t j = 0; j < e[1]; j++) {
+                s += j ? ",[" : "[";
+                for (size_t k = 0; k < e[2]; k++) {
+                    s += k ? ",[" : "[";
+                    for (size_t l = 0; l < e[3]; l++) {
+                        size_t c = ((i * e[1] + j) * e[2] + k) * e[3] + l;
+                        if (d4 && !std::isnan(t.cells[c]) && int((i + j + k + l) % 2) != t.lattice.parity)
+                            throw std::invalid_argument("output " + name + ": this tessar is D4 (parity " + std::to_string(t.lattice.parity) +
+                                                        ") but cell [" + std::to_string(i) + ", " + std::to_string(j) + ", " +
+                                                        std::to_string(k) + ", " + std::to_string(l) + "] is occupied");
+                        s += (l ? "," : "") + detail::jnum(std::isnan(t.cells[c]) ? NAN : v[c]);
+                    }
+                    s += "]";
+                }
+                s += "]";
+            }
+            s += "]";
+        }
+        return s + "]";
+    };
+    std::string js = "{\"axes\":[";
+    for (int k = 0; k < 4; k++) {
+        js += std::string(k ? "," : "") + "{\"name\":" + detail::jstr(t.names[k]) + ",\"coords\":" + detail::jlist(detail::map(t.coords[k], detail::jnum));
+        if (!t.units[k].empty()) js += ",\"units\":" + detail::jstr(t.units[k]);
+        js += "}";
+    }
+    js += "],\"values\":" + (t.is_complex() ? "{\"re\":" + nested(t.cells) + ",\"im\":" + nested(t.imag) + "}" : nested(t.cells));
+    if (!t.regs.empty()) {
+        js += ",\"regions\":[";
+        for (size_t g = 0; g < t.regs.size(); g++) {
+            js += std::string(g ? "," : "") + "{\"id\":" + detail::jstr(t.regs[g].first) + ",\"cells\":[";
+            for (size_t c = 0; c < t.regs[g].second.size(); c++) {
+                const auto& x = t.regs[g].second[c];
+                js += std::string(c ? "," : "") + "[" + std::to_string(x[0]) + "," + std::to_string(x[1]) + "," + std::to_string(x[2]) + "," + std::to_string(x[3]) + "]";
+            }
+            js += "]}";
+        }
+        js += "]";
+    }
+    if (d4) js += ",\"lattice\":{\"type\":\"D4\",\"parity\":" + std::to_string(t.lattice.parity) + "}";
+    detail::emit(name, js + "}", t.is_complex() ? "tessar::complex" : "tessar::float");
 }
 inline void out(const std::string& name, const QuaternionSeries& s, const std::string& type = "") {
     detail::emit(name, "{\"domain\":" + detail::jstr(s.domain) + ",\"x\":" + detail::jlist(detail::map(s.x, detail::jnum)) +
@@ -10644,7 +10972,7 @@ def build_module(path: str, log=None, portable=False) -> list:
         if lang == "c":
             cmd = [cc, "-O2", "-std=c11", "-I", helpers, "-I", srcdir, path, "-o", exe, "-lm"]
         elif lang == "cpp":
-            cmd = [cc, "-O2", "-std=c++17", "-I", helpers, "-I", srcdir, path, "-o", exe]
+            cmd = [cc, "-O2", "-std=c++23", "-I", helpers, "-I", srcdir, path, "-o", exe]
         elif lang == "rust":
             crate = re.sub(r"\W", "_", stem)
             cmd = [cc, "--edition", "2021", "-O", "--crate-name", crate if not crate[:1].isdigit() else "m_" + crate,
@@ -10655,7 +10983,12 @@ def build_module(path: str, log=None, portable=False) -> list:
             cmd = [cc, "-O1", "-v0", "-i" + helpers, "-i" + srcdir, "-outputdir", tmp, path, "-o", exe]
         else:
             cmd = [cc, "-O2", "-ffree-line-length-none", "-I", lib, "-J", tmp, path, os.path.join(lib, "signet.o"), "-o", exe]
-        _build(cmd + extra, tmp, f"building {name}")
+        try:
+            _build(cmd + extra, tmp, f"building {name}")
+        except RuntimeError as e:          # a compiler older than C++23's name for it: GCC 10, Apple clang 15
+            if lang != "cpp" or "c++23" not in str(e):
+                raise
+            _build([c if c != "-std=c++23" else "-std=c++2b" for c in cmd] + extra, tmp, f"building {name}")
         os.replace(exe, out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

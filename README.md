@@ -134,6 +134,16 @@ Waiting: `when c within s by s … end when` waits for a condition, with deadlin
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
 
+### What's new in 26.b.0.1.9.6
+
+| Feature | What it does |
+|---|---|
+| `signet::Tessar` in C++ | `signet::in<signet::Tessar>("t")` reads a real tessar; `t.support("distance")`, `t.peak("doppler")`, `t.region(id)` and `t.regions()` work as they do in Signet, and `t.at(i, j, k, l)` reads one cell (NaN if empty) |
+| C++23 | Signet compiles C++ modules as C++23 (`-std=c++2b` on a compiler too old to call it that). Where the standard library has `std::mdspan`, `t.view()[i, j, k, l]` is the tessar's cells as a 4-D view |
+| Bridges | A module that is still running can hand a changing tessar to another: `signals.bridge("r1.live", t)` in Python rewrites the file whole, and `signet::bridge("r1.live", t)` in C++ reads the latest (false until it exists). A bridge isn't a Signal: Signet doesn't see or stamp it |
+| Lattice marker | A tessar can say its data lies on the D4 lattice, a checkerboard of cells: `"lattice": {"type": "D4", "parity": 0}` (see [Tessar](#tessar)). Written with `signals.tessar(…, lattice={"type": "D4", "parity": 0})` in Python and `tessar(…; lattice=Dict("type" => "D4", "parity" => 0))` in Julia |
+| More of `signet::Tessar` | Read without copying: `t.data()` (the cells, axis 0 outermost), `t.extents()`, `t.units`, `t.lattice.type` and `.parity`. Complex tessars too: `t.is_complex()`, `t.cat(i, j, k, l)` (`{NaN, NaN}` if empty). `signet::out("t", t)` writes a tessar, empty cells as `null`. A C++ module can `#include` a header kept beside it |
+
 ### What's new in 26.b.0.1.9.5
 
 | Feature | What it does |
@@ -194,6 +204,8 @@ for i = 0:length(regions(t)) - 1
     echo(regions(t)[i], support(r, "distance")[0], peak(r, "doppler"))
 next i
 ```
+
+A tessar can carry an optional lattice marker, `"lattice": {"type": "D4", "parity": 0}`. A D4 tessar is a checkerboard: only cells whose indices, counted from 0, add up to a number of that parity (0 even, 1 odd) may be occupied, the rest staying `null`. This is how hyperdiamond, an independent C++ library for 4-D data on the D4 lattice, exchanges its data as an ordinary tessar. Signet refuses a D4 tessar with an occupied cell of the wrong parity, naming it (`line 7: perception.front! is D4 (parity 0) but cell [3, 0, 0, 0] is occupied`), and keeps the marker through stamps, `connect`, `route`, `region`, `sync` and `window`. `signature` flips the parity when its crop starts at an odd index sum, so every cell keeps its meaning. A D4 tessar's 1,000,000-cell limit counts only its lattice cells. With no marker, or `{"type": "Z4"}`, every cell may be occupied.
 
 ### What's new in 26.b.0.1.9
 
@@ -300,7 +312,7 @@ signals.total = sum(signals.v)
 | Python | `.py` | Interpreted (`from signet import signals`) |
 | Julia | `.jl` | Interpreted (`using Signet: signals`; needs JSON.jl, or JSON3) |
 | ALGOL 68 | `.a68` | Interpreted |
-| C, C++ | `.c`, `.cpp` | Compiled by Signet (C11, C++17) |
+| C, C++ | `.c`, `.cpp` | Compiled by Signet (C11, C++23) |
 | Rust | `.rs` | Compiled by Signet with `rustc` (no Cargo) |
 | Ada | `.adb` | Compiled by Signet with `gnatmake` |
 | Fortran | `.f90` | Compiled by Signet with `gfortran` |
@@ -350,7 +362,7 @@ The helpers only change when Signet does, so export them again after updating. T
 
 ```sh
 gcc -O2 -std=c11 -I include module.c -o module -lm
-g++ -O2 -std=c++17 -I include module.cpp -o module
+g++ -O2 -std=c++23 -I include module.cpp -o module
 
 # Rust: build the library once, then each module
 rustc --edition 2021 -O --crate-type rlib --crate-name signet include/signet.rs -o include/libsignet.rlib
