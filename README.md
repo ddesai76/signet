@@ -126,13 +126,38 @@ run(plot)
 lineage(plot.figure!)                 # Print the chain that made a Signal
 ```
 
-Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `tessar::<float|complex>`, `bus`, or a file extension such as `csv`.
+Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `matrix::<float|complex>`, `tensor::<float|complex>`, `tessar::<float|complex>`, `bus`, or a file extension such as `csv`.
 
-Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex` (`.sta`), ablative `ab` (`.lta`) or adessive `ad` (`.lle`).
+Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex`, ablative `ab` or adessive `ad`. The Finnish-style endings `.sta`, `.lta` and `.lle` still run but are deprecated (26.b.0.1.9.7): Signet warns and names the prefix to write instead.
 
 Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`; `melt(series)` writes a series as an ended stream.
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
+
+### What's new in 26.b.0.1.9.7
+
+This is the first release allowed to change what the book's first edition prints; each change below says what to write instead. An old form that no longer runs stops with an error naming the new one; the case endings still run, with a warning.
+
+| Feature | What it does |
+|---|---|
+| `matrix::`, `tensor::` | A tessar with two or three axes: one named array, of 2, 3 or 4 axes. See [Tessar](#tessar) |
+| `series2mat`, `mat2series`, `series2tens`, `tens2series` | Make a matrix or tensor from series, and read a series out of one, as `series2tess` and `tess2series` do for a tessar |
+| Every rank | `peak`, `support`, `signature`, `regions` and `region` work on matrices, tensors and tessars; `m[i, j]` reads a cell, `size(m)` gives the axis lengths, `transpose(m)` swaps its axes and `m * n` multiplies two matrices |
+| Matrices and tensors in the helpers | `signals.matrix(…)` and `signals.tensor(…)` in Python; `matrix(…)` and `tensor(…)` in Julia (a `Grid{N}`, with `Tessar` as `Grid{4}`); `signet::Matrix` and `signet::Tensor` in C++ (`signet::Grid<N>`, with `signet::Tessar` as `Grid<4>`) |
+| Assembly modules | A module in GNU assembly, `multiply.s`, built by Signet with the C compiler and linked with the C helper: it calls `signet_get_double`, `signet_put_double` and the rest by name. See [Modules](#modules) |
+| `--toolchains` | Lists Assembly, with the processor it builds for: `Assembly (x86-64)` |
+| `10:status!` | A test point's status, such as `'PASS'`, passed on as a Signal: `connect(10:status!, 20:verdict)` hands an operator's verdict to the next point. Starfire runs it; `connections()` lists those points under `"status"` |
+| System files | `signet wiring.sg --sgx` writes `wiring.sgx` without running anything: the wiring, each module's file, SHA-256 and ports, the connections and the timing. `signet wiring.sgx` runs it, and stops if a module has changed since. Starfire's `.sfx` and Skeira's `.skx` are the same format, and read the same way |
+| `let` takes what a port takes | `let vector::v = [1 + 2i, 3i]` works, as it does at a `vector::` port; so does a quaternion vector |
+| Printing a named array | `echo` and the REPL show a matrix, tensor or tessar's shape, not every cell: `tessar::float 40x64x8x32 (distance, azimuth, altitude, doppler), 1 region` |
+
+Changes from the first edition:
+
+- `celerity`, `sync` and `status` are reserved words: rename a variable called any of them.
+- `matrix` and `tensor` are type words, and `series2mat`, `mat2series`, `series2tens` and `tens2series` are built in, so none can be a variable name.
+- A bare `end` names its block: write `end if`, `end when`, `end function` or `end subprocess` (`line 9: end needs its block word: end if`).
+- The case endings `.sta`, `.lta` and `.lle` are deprecated: write `ex`, `ab` or `ad` before the name.
+- `status` can't be a port name.
 
 ### What's new in 26.b.0.1.9.6
 
@@ -164,7 +189,7 @@ Appendix A of the book has the full quick reference: 120 reserved words, the ope
 | `sync`, `window` | Act on a tessar's domain axis, as on a series' |
 | `Tessar` in the helpers | `signals.tessar(values, axes)` in Python (a NumPy array keeps its axis order) and `tessar(values, axes)` in Julia |
 
-`peak`, `support` and `signature` are built in, so they can no longer be variable names. For now they work on tessars only; series and vectors are planned.
+`peak`, `support` and `signature` are built in, so they can no longer be variable names. They work on matrices, tensors and tessars (26.b.0.1.9.7); series and vectors are planned.
 
 ### Tessar
 
@@ -193,6 +218,8 @@ Its type is `tessar::float` or `tessar::complex` (complex values are kept as `{"
 | `region(t, id)` | A tessar holding only that region's cells, over the whole of `t`'s axes |
 
 An axis is named in text (`"doppler"`) or by index, from 0. `support` and `signature` cover every occupied cell; for one region at a time, apply them to `region(t, id)`. Any 4-D vector can be used where a tessar is expected, with axes named `axis0` to `axis3` and coordinates counting from 0: `let tessar::float:: t = v`. A tessar converts back to its cells: `let vector::vector::vector::vector::float:: v = t`. Either way, cell *(i, j, k, l)* is `v[i, j, k, l]`, and `size(v)` lists the axes in order (a tessar's .sig nests its values axis 0 outermost, while a vector is kept column by column). `sync` scales the domain axis' coordinates, and a module's `window` counts its length.
+
+A matrix (`matrix::float`, `matrix::complex`) is the same thing with two axes, and a tensor (`tensor::`) with three (26.b.0.1.9.7). None of the three is a type of its own: each is a vector of that many dimensions with named axes, so `let matrix::float:: m = [0.1, 0.9; 0.4, 0.2]` names a 2-D vector's axes `axis0` and `axis1`, and `let vector::vector::float:: v = m` gives the cells back. Their constructors and splitters follow the tessar's: `series2mat(a, b)` and `mat2series(m, axis[, at])`, `series2tens(a, b, c)` and `tens2series(t, axis[, at])`, where `at` holds the other axes' coordinates. `peak`, `support`, `signature`, `regions` and `region` work at every rank, and `m[i, j]` reads cell *(i, j)* directly. `transpose(m)` swaps a matrix's axes, names and all, and `m * n` of two matrices is named by `m`'s first axis and `n`'s second. Only a tessar takes a lattice marker.
 
 A loop visits every region, whatever its ID, and runs no times when there are none:
 
@@ -294,6 +321,8 @@ from signet import signals
 signals.watts = signals.volts * signals.amps   # Writes multiply.watts!
 ```
 
+A module in assembly, `multiply.s` (26.b.0.1.9.7), is written in GNU `as` syntax and runs through the C preprocessor, so one file can hold code for more than one processor in `#if defined(__x86_64__)` and `#if defined(__aarch64__)` blocks. Its port line starts with `//`, and it calls the C helper's functions by name (`signet_get_double`, `signet_put_double`, …; a vector comes back through `signet_get_doubles_ptr(name, &n)`). `SIGNET_SYM(main)` from `signet_asm.h` adds the underscore macOS expects. Signet builds it with the C compiler and links the C helper in.
+
 `run(multiply)` finds `multiply.<ext>` in the working folder. There can be only one module per name: if `multiply.py` and `multiply.sg` are both present, Signet reports `multiply matches multiply.py, multiply.sg`.
 
 Before a module runs, Signet checks each connected value against its port's type and stops the run if one doesn't fit: `line 9: multiply.volts takes float, got text (from $volts)`. Numbers nest as `hex` ⊂ `int` ⊂ `real` ⊂ `num`, and the value counts, so a `num` that is real fits a `float::` port and a complex one doesn't. `hypercomplex` takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.
@@ -352,6 +381,7 @@ signet --export-helpers include
 | Language | File | Use |
 |---|---|---|
 | Ada | `signet.ads`, `signet.adb` | `with Signet;` |
+| Assembly | `signet_asm.h`, `signet_asm.c` | `#include "signet_asm.h"`; link `signet_asm.c` built as an object |
 | C | `signet.h` | `#include <signet.h>` |
 | C++ | `signet.hpp` | `#include <signet.hpp>` |
 | Fortran | `signet.f90` | `use signet` |
@@ -377,6 +407,10 @@ mkdir -p obj && gnatmake -q -O2 -gnat2012 -Iinclude -D obj module.adb -o module
 
 # Haskell
 ghc -O1 -iinclude -outputdir obj module.hs -o module
+
+# Assembly: the C helper as an object once, then each module
+gcc -O2 -std=c11 -c -I include include/signet_asm.c -o include/signet_asm.o
+gcc -x assembler-with-cpp -I include module.s -x none include/signet_asm.o -o module -lm
 ```
 
 Streams default to a window of 1024 samples. For example, in Python:
@@ -390,7 +424,7 @@ v.write(t, x)
 
 ```
 signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
-       [--export-helpers DIR] [--connections] [--graph] [--toolchains] [-q] [--version]
+       [--export-helpers DIR] [--connections] [--graph] [--sgx] [--toolchains] [-q] [--version]
 ```
 
 | Flag | Does |
@@ -401,6 +435,7 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--export-helpers DIR` | Writes the module helpers into `DIR` |
 | `--connections` | Prints the file's `connect()`s as JSON, without running it |
 | `--graph` | Prints the system as a Graphviz graph, without running it |
+| `--sgx` | Writes the file's System file, `<file>.sgx`, without running it |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
 | `--version` | Prints the version and its date: `signet 26.b.0.1.9.6 (2026-12-03)` |
@@ -409,7 +444,7 @@ With no file, `signet` starts the REPL.
 
 Exit codes: `0` means the file ran to the end, `1` means an error (the message names the line), and `2` means the code reached `break`.
 
-Both `.sg` and the older `.signet` extension are accepted.
+Both `.sg` and the older `.signet` extension are accepted. A System file (`.sgx`, `.sfx` or `.skx`) runs the wiring it holds, and `--check`, `--connections` and `--graph` read it too.
 
 ### Lineage
 

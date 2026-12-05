@@ -22,6 +22,7 @@
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#whats-new-0197">What's new in 26.b.0.1.9.7</a></li>
 <li class="l3"><a href="#whats-new-0196">What's new in 26.b.0.1.9.6</a></li>
 <li class="l3"><a href="#whats-new-0195">What's new in 26.b.0.1.9.5</a></li>
 <li class="l3"><a href="#whats-new-0194">What's new in 26.b.0.1.9.4</a></li>
@@ -162,10 +163,70 @@ connect(v, plot.y)                    # Give a module's input a value
 run(plot)
 lineage(plot.figure!)                 # Print the chain that made a Signal
 </code></pre>
-<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
-<p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code> (<code>.sta</code>), ablative <code>ab</code> (<code>.lta</code>) or adessive <code>ad</code> (<code>.lle</code>).</p>
+<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>matrix::&lt;float|complex&gt;</code>, <code>tensor::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
+<p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code>, ablative <code>ab</code> or adessive <code>ad</code>. The Finnish-style endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> still run but are deprecated (26.b.0.1.9.7): <span class="sn">Signet</span> warns and names the prefix to write instead.</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="whats-new-0197">What's new in 26.b.0.1.9.7</h3>
+<p>This is the first release allowed to change what the book's first edition prints; each change below says what to write instead. An old form that no longer runs stops with an error naming the new one; the case endings still run, with a warning.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>matrix::</code>, <code>tensor::</code></td>
+<td>A tessar with two or three axes: one named array, of 2, 3 or 4 axes. See <a href="#tessar">Tessar</a></td>
+</tr>
+<tr>
+<td><code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code>, <code>tens2series</code></td>
+<td>Make a matrix or tensor from series, and read a series out of one, as <code>series2tess</code> and <code>tess2series</code> do for a tessar</td>
+</tr>
+<tr>
+<td>Every rank</td>
+<td><code>peak</code>, <code>support</code>, <code>signature</code>, <code>regions</code> and <code>region</code> work on matrices, tensors and tessars; <code>m[i, j]</code> reads a cell, <code>size(m)</code> gives the axis lengths, <code>transpose(m)</code> swaps its axes and <code>m * n</code> multiplies two matrices</td>
+</tr>
+<tr>
+<td>Matrices and tensors in the helpers</td>
+<td><code>signals.matrix(…)</code> and <code>signals.tensor(…)</code> in Python; <code>matrix(…)</code> and <code>tensor(…)</code> in Julia (a <code>Grid{N}</code>, with <code>Tessar</code> as <code>Grid{4}</code>); <code>signet::Matrix</code> and <code>signet::Tensor</code> in C++ (<code>signet::Grid&lt;N&gt;</code>, with <code>signet::Tessar</code> as <code>Grid&lt;4&gt;</code>)</td>
+</tr>
+<tr>
+<td>Assembly modules</td>
+<td>A module in GNU assembly, <code>multiply.s</code>, built by Signet with the C compiler and linked with the C helper: it calls <code>signet_get_double</code>, <code>signet_put_double</code> and the rest by name. See <a href="#modules">Modules</a></td>
+</tr>
+<tr>
+<td><code>--toolchains</code></td>
+<td>Lists Assembly, with the processor it builds for: <code>Assembly (x86-64)</code></td>
+</tr>
+<tr>
+<td><code>10:status!</code></td>
+<td>A test point's status, such as <code>'PASS'</code>, passed on as a Signal: <code>connect(10:status!, 20:verdict)</code> hands an operator's verdict to the next point. Starfire runs it; <code>connections()</code> lists those points under <code>"status"</code></td>
+</tr>
+<tr>
+<td>System files</td>
+<td><code>signet wiring.sg --sgx</code> writes <code>wiring.sgx</code> without running anything: the wiring, each module's file, SHA-256 and ports, the connections and the timing. <code>signet wiring.sgx</code> runs it, and stops if a module has changed since. Starfire's <code>.sfx</code> and Skeira's <code>.skx</code> are the same format, and read the same way</td>
+</tr>
+<tr>
+<td><code>let</code> takes what a port takes</td>
+<td><code>let vector::v = [1 + 2i, 3i]</code> works, as it does at a <code>vector::</code> port; so does a quaternion vector</td>
+</tr>
+<tr>
+<td>Printing a named array</td>
+<td><code>echo</code> and the REPL show a matrix, tensor or tessar's shape, not every cell: <code>tessar::float 40x64x8x32 (distance, azimuth, altitude, doppler), 1 region</code></td>
+</tr>
+</tbody>
+</table>
+<p>Changes from the first edition:</p>
+<ul>
+<li><code>celerity</code>, <code>sync</code> and <code>status</code> are reserved words: rename a variable called any of them.</li>
+<li><code>matrix</code> and <code>tensor</code> are type words, and <code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code> and <code>tens2series</code> are built in, so none can be a variable name.</li>
+<li>A bare <code>end</code> names its block: write <code>end if</code>, <code>end when</code>, <code>end function</code> or <code>end subprocess</code> (<code>line 9: end needs its block word: end if</code>).</li>
+<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are deprecated: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name.</li>
+<li><code>status</code> can't be a port name.</li>
+</ul>
 <h3 id="whats-new-0196">What's new in 26.b.0.1.9.6</h3>
 <table>
 <thead>
@@ -252,7 +313,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tr>
 </tbody>
 </table>
-<p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. For now they work on tessars only; series and vectors are planned.</p>
+<p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. They work on matrices, tensors and tessars (26.b.0.1.9.7); series and vectors are planned.</p>
 <h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5; lattice 26.b.0.1.9.6)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
@@ -307,6 +368,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tbody>
 </table>
 <p>An axis is named in text (<code>"doppler"</code>) or by index, from 0. <code>support</code> and <code>signature</code> cover every occupied cell; for one region at a time, apply them to <code>region(t, id)</code>. Any 4-D vector can be used where a tessar is expected, with axes named <code>axis0</code> to <code>axis3</code> and coordinates counting from 0: <code>let tessar::float:: t = v</code>. A tessar converts back to its cells: <code>let vector::vector::vector::vector::float:: v = t</code>. Either way, cell <em>(i, j, k, l)</em> is <code>v[i, j, k, l]</code>, and <code>size(v)</code> lists the axes in order (a tessar's .sig nests its values axis 0 outermost, while a vector is kept column by column). <code>sync</code> scales the domain axis' coordinates, and a module's <code>window</code> counts its length.</p>
+<p>A matrix (<code>matrix::float</code>, <code>matrix::complex</code>) is the same thing with two axes, and a tensor (<code>tensor::</code>) with three (26.b.0.1.9.7). None of the three is a type of its own: each is a vector of that many dimensions with named axes, so <code>let matrix::float:: m = [0.1, 0.9; 0.4, 0.2]</code> names a 2-D vector's axes <code>axis0</code> and <code>axis1</code>, and <code>let vector::vector::float:: v = m</code> gives the cells back. Their constructors and splitters follow the tessar's: <code>series2mat(a, b)</code> and <code>mat2series(m, axis[, at])</code>, <code>series2tens(a, b, c)</code> and <code>tens2series(t, axis[, at])</code>, where <code>at</code> holds the other axes' coordinates. <code>peak</code>, <code>support</code>, <code>signature</code>, <code>regions</code> and <code>region</code> work at every rank, and <code>m[i, j]</code> reads cell <em>(i, j)</em> directly. <code>transpose(m)</code> swaps a matrix's axes, names and all, and <code>m * n</code> of two matrices is named by <code>m</code>'s first axis and <code>n</code>'s second. Only a tessar takes a lattice marker.</p>
 <p>A loop visits every region, whatever its ID, and runs no times when there are none:</p>
 <pre><code>let t = perception.rear_right!
 let r = 0
@@ -510,6 +572,7 @@ run(logger)
 from signet import signals
 signals.watts = signals.volts * signals.amps   # Writes multiply.watts!
 </code></pre>
+<p>A module in assembly, <code>multiply.s</code> (26.b.0.1.9.7), is written in GNU <code>as</code> syntax and runs through the C preprocessor, so one file can hold code for more than one processor in <code>#if defined(__x86_64__)</code> and <code>#if defined(__aarch64__)</code> blocks. Its port line starts with <code>//</code>, and it calls the C helper's functions by name (<code>signet_get_double</code>, <code>signet_put_double</code>, …; a vector comes back through <code>signet_get_doubles_ptr(name, &amp;n)</code>). <code>SIGNET_SYM(main)</code> from <code>signet_asm.h</code> adds the underscore macOS expects. Signet builds it with the C compiler and links the C helper in.</p>
 <p><code>run(multiply)</code> finds <code>multiply.&lt;ext&gt;</code> in the working folder. There can be only one module per name: if <code>multiply.py</code> and <code>multiply.sg</code> are both present, <span class="sn">Signet</span> reports <code>multiply matches multiply.py, multiply.sg</code>.</p>
 <p>Before a module runs, <span class="sn">Signet</span> checks each connected value against its port's type and stops the run if one doesn't fit: <code>line 9: multiply.volts takes float, got text (from $volts)</code>. Numbers nest as <code>hex</code> ⊂ <code>int</code> ⊂ <code>real</code> ⊂ <code>num</code>, and the value counts, so a <code>num</code> that is real fits a <code>float::</code> port and a complex one doesn't. <code>hypercomplex</code> takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.</p>
 <p>The same line can also declare the module's celerity and window:</p>
@@ -607,6 +670,11 @@ main = do
 <td><code>with Signet;</code></td>
 </tr>
 <tr>
+<td>Assembly</td>
+<td><code>signet_asm.h</code>, <code>signet_asm.c</code></td>
+<td><code>#include "signet_asm.h"</code>; link <code>signet_asm.c</code> built as an object</td>
+</tr>
+<tr>
 <td>C</td>
 <td><code>signet.h</code></td>
 <td><code>#include &lt;signet.h&gt;</code></td>
@@ -650,6 +718,10 @@ mkdir -p obj &amp;&amp; gnatmake -q -O2 -gnat2012 -Iinclude -D obj module.adb -o
 
 # Haskell
 ghc -O1 -iinclude -outputdir obj module.hs -o module
+
+# Assembly: the C helper as an object once, then each module
+gcc -O2 -std=c11 -c -I include include/signet_asm.c -o include/signet_asm.o
+gcc -x assembler-with-cpp -I include module.s -x none include/signet_asm.o -o module -lm
 </code></pre>
 <p>Streams default to a window of 1024 samples. For example, in Python:</p>
 <pre><code class="language-python">v = signals.stream(&quot;volts&quot;, domain=&quot;time&quot;, window=1024)
@@ -657,7 +729,7 @@ v.write(t, x)
 </code></pre>
 <h2 id="command-line">Command line</h2>
 <pre><code class="language-plaintext">signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
-       [--export-helpers DIR] [--connections] [--graph] [--toolchains] [-q] [--version]
+       [--export-helpers DIR] [--connections] [--graph] [--sgx] [--toolchains] [-q] [--version]
 </code></pre>
 <table>
 <thead>
@@ -692,6 +764,10 @@ v.write(t, x)
 <td>Prints the system as a Graphviz graph, without running it</td>
 </tr>
 <tr>
+<td><code>--sgx</code></td>
+<td>Writes the file's System file, <code>&lt;file&gt;.sgx</code>, without running it</td>
+</tr>
+<tr>
 <td><code>--toolchains</code></td>
 <td>Lists the module languages this machine can run or build, with versions</td>
 </tr>
@@ -707,7 +783,7 @@ v.write(t, x)
 </table>
 <p>With no file, <code>signet</code> starts the REPL.</p>
 <p><strong>Exit codes:</strong> <code>0</code> means the file ran to the end, <code>1</code> means an error (the message names the line), and <code>2</code> means the code reached <code>break</code>.</p>
-<p>Both <code>.sg</code> and the older <code>.signet</code> extension are accepted.</p>
+<p>Both <code>.sg</code> and the older <code>.signet</code> extension are accepted. A System file (<code>.sgx</code>, <code>.sfx</code> or <code>.skx</code>) runs the wiring it holds, and <code>--check</code>, <code>--connections</code> and <code>--graph</code> read it too.</p>
 <h3 id="lineage">Lineage</h3>
 <pre><code class="language-console">$ signet --lineage performance_test.report!
 performance_test.report! = true  bool  made by chamber:performance_test.report at …, stamp ok

@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-02
-# VERSION:        0.1.9.6
+# UPDATED:        2026-12-05
+# VERSION:        0.1.9.7
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -332,7 +332,7 @@ for changes, args, msg in (({2: 'let num::a = 1 + 2i'}, (), 'line 9: m.x takes f
 # --toolchains
 rc, o, e = sh(folder(), 'python3 signet.py --toolchains')
 langs = [l.split()[0] for l in o.splitlines() if l.strip()]
-check('0.1.8 --toolchains lists the module languages; Python with its version', rc == 0 and langs[:2] == ['Python', 'Julia'] and len(langs) == 9
+check('0.1.8 --toolchains lists the module languages; Python with its version (0.1.9.7: and Assembly)', rc == 0 and langs[:2] == ['Python', 'Julia'] and len(langs) == 10
       and re.match(r'Python +3\.\d+', o), o + e)
 
 # ======== 26.b.0.1.8.3 additions: not in the book (the hooks Skeira uses) ========
@@ -409,7 +409,7 @@ check('0.1.8.6 read_ports: celerity and window keys', rc == 0 and "'celerity': 1
 rc, o, e = sh(d, 'python3 signet.py big.sg')
 check('0.1.8.6 window: an input longer than its window stops the run', rc != 0 and 'fast.v holds at most 3 samples, got 4' in o + e, o + e)
 rc, o, e = sh(d, 'python3 signet.py name.sg')
-check('0.1.8.6 celerity is still a name', rc == 0 and 'celerity = 3' in o, o + e)
+check('0.1.9.7 celerity is a reserved word (a name until 0.1.9.6)', rc != 0 and 'line 1: celerity is a reserved word: choose another name' in o + e, o + e)
 for code, msg in (('celerity(0)', 'line 1: celerity takes a number above 0'),
                   ('celerity(10)\ncelerity(20)', 'line 2: the celerity is already set on line 1'),
                   ('if true then\ncelerity(10)\nend if', 'line 2: celerity can only be set at the top, not inside an if'),
@@ -557,7 +557,7 @@ rc, o, e = sh(d, 'python3 signet.py s.sg')
 check('0.1.9.4 sync warps a tessar\'s domain axis (its first)', rc == 0 and 'use.d0! = 20.0' in o and 'warning' not in e, o + e)
 rc, o, e = sh(d, 'python3 signet.py n.sg')
 check('0.1.9.4 window counts a tessar\'s domain axis', rc != 0 and 'small.t holds at most 2 samples, got 3' in o + e, o + e)
-for code, msg in (('echo(peak([1, 2], 0))', 'peak takes a tessar or a 4-D vector, got vector::int'),
+for code, msg in (('echo(peak([1, 2], 0))', 'peak takes a matrix, tensor or tessar, or a 2-D to 4-D vector, got vector::int'),
                   ('echo(tess2series(1))', 'line 1: tess2series takes 2 or 3 values, got 1'),
                   ('echo(series2tess(1, 2, 3))', 'line 1: series2tess takes 4 values, got 3'),
                   ('echo(series2tess(1, 2, 3, 4))', 'series2tess takes four float or complex series, got int')):
@@ -581,7 +581,7 @@ check('0.1.9.4 signature(t): the occupied cells cropped to their bounding hyperc
 rc, o, e = sh(d, 'python3 signet.py e.sg')
 check('0.1.9.4 an empty tessar: signature, support and peak are null', rc == 0 and '= null, [null, null], null' in o, o + e)
 for code, msg in (('echo(support(1, 2, 3))', 'line 1: support takes 1 or 2 values, got 3'),
-                  ('echo(signature(1))', 'signature takes a tessar or a 4-D vector, got int')):
+                  ('echo(signature(1))', 'signature takes a matrix, tensor or tessar, or a 2-D to 4-D vector, got int')):
     rc, o, e = run_sg(code + '\n')
     check(f'0.1.9.4 error: {msg}', msg in o + e, o + e)
 # ======== 26.b.0.1.9.5 additions: not in the book's first edition (tessar regions) ========
@@ -606,7 +606,7 @@ check('0.1.9.5 regions: IDs, one region at a time, kept by signature, read in Py
 rc, o, e = sh(d, 'python3 signet.py u.sg')
 check('0.1.9.5 region: an unknown ID names the regions', 'region: no region "T9"; this tessar has T12345, T777' in o + e, o + e)
 rc, o, e = sh(d, 'python3 signet.py b.sg')
-check('0.1.9.5 a region on an empty cell: not a tessar', rc != 0 and 'regions takes a tessar or a 4-D vector' in o + e, o + e)
+check('0.1.9.5 a region on an empty cell: not a tessar', rc != 0 and 'regions takes a matrix, tensor or tessar, or a 2-D to 4-D vector' in o + e, o + e)
 
 # ======== 26.b.0.1.9.6 additions: not in the book's first edition (signet::Tessar in C++) ========
 TCPP = ('// signet: in tessar::float::t, out text::report\n#include <signet.hpp>\n#include <cstdio>\n'
@@ -708,6 +708,204 @@ if shutil.which('julia'):
     check('0.1.9.5 Tessar and its regions in Julia: written, read by Signet, read back', rc == 0 and '= 2.0, ["T1"]' in o and 'jr.n! = 5.0' in o, o + e)
 else:
     results.append(('0.1.9.5 Tessar and its regions in Julia', None, 'julia not installed')); print('SKIP 0.1.9.5 Tessar and its regions in Julia (julia not installed)')
+
+# ======== 26.b.0.1.9.7 additions: not in the book's first edition ========
+# Cleanup, part 1: newly reserved words, end with its block word, case endings deprecated (they still run)
+for code, msg in (('let sync = 3', 'line 1: sync is a reserved word: choose another name'),
+                  ('let status = 3', 'line 1: status is a reserved word: choose another name'),
+                  ('if true then\necho(1)\nend', 'line 3: end needs its block word: end if'),
+                  ('function f(x)\nreturn x\nend\necho(f(2))', 'line 3: end needs its block word: end function'),
+                  ('for k = 0:1\necho(k)\nend', 'line 3: end needs its block word: next k')):
+    rc, o, e = run_sg(code + '\n')
+    check(f'0.1.9.7 stops: {msg}', rc != 0 and msg in o + e, o + e)
+ECHO = '# signet: in text::input, out text::output\nfrom signet import signals\nsignals.output = signals.input\n'
+d = folder(extra=[('m.py', ECHO), ('c.sg', "connect('hi', m.input)\nrun(m)\nconnect(m.output.sta!, m.lle.input)\nrun(m)\necho(m.output!)\n")])
+rc, o, e = sh(d, 'python3 signet.py c.sg')
+check('0.1.9.7 case endings still run, with a warning naming the prefix', rc == 0 and 'm.output! = "hi"' in o
+      and 'line 3: warning: m.output.sta!: case endings are deprecated; write ex m.output!' in e
+      and 'line 3: warning: m.lle.input: case endings are deprecated; write ad m.input' in e, o + e)
+rc, o, e = sh(d, 'python3 signet.py c.sg --check')
+check('0.1.9.7 --check warns about case endings', rc == 0 and 'c.sg: ok' in o and 'write ex m.output!' in e, o + e)
+# let takes what a port takes: a complex or quaternion vector as vector::
+rc, o, e = run_sg('let vector::v = [1 + 2i, 3i]\nlet vector::q = [(1, 0, 0, 0)]\necho(v, q)\n')
+check('0.1.9.7 let vector:: takes a complex or quaternion vector', rc == 0 and '= [1.0 + 2.0i, 0.0 + 3.0i], [(1.0, 0.0, 0.0, 0.0)]' in o, o + e)
+rc, o, e = run_sg('let vector::float::v = [1 + 2i]\n')
+check('0.1.9.7 let vector::float:: still refuses a complex vector', rc != 0 and 'expected vector::float, got vector::complex' in o + e, o + e)
+# status: a test point's status as a Signal (Starfire runs it; outside it, the wiring checks)
+d = folder(extra=[('s.sg', 'connect(10:status!, 20:verdict)\nrun(20)\n'),
+                  ('p.py', '# signet: in float::x, out float::status\nfrom signet import signals\nsignals.status = 1.0\n'),
+                  ('w.sg', 'connect(1.0, p.x)\nrun(p)\n')])
+rc, o, e = sh(d, 'python3 signet.py s.sg --check')
+check('0.1.9.7 connect(10:status!, 20:verdict) checks', rc == 0 and 's.sg: ok' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py s.sg')
+check('0.1.9.7 a point\'s status outside Starfire says so', rc != 0 and "10:status! is a test point's status: run this in Starfire" in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py s.sg --connections')
+check('0.1.9.7 connections() lists the points whose status a connect passes on', rc == 0 and json.loads(o)[0]['status'] == ['10'], o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+check('0.1.9.7 status can\'t be a port name', rc != 0 and "status can't be a port name" in o + e, o + e)
+
+# matrix:: and tensor:: beside tessar::: one named array of 2, 3 or 4 axes
+rc, o, e = run_sg('let matrix::float:: m = [0.1, 0.9; 0.4, 0.2]\necho(m, size(m), length(m), m[0, 1])\n'
+                  'let vector::vector::float:: v = m\necho(v)\necho(peak(m, 1), support(m, "axis1"))\n'
+                  'let t = transpose(m)\necho(t, t[1, 0])\necho(vector::vector::float:: m * m)\n'
+                  'let tensor::float:: z = [[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]]]\n'
+                  'echo(z, size(z), z[0, 1, 1], tens2series(z, 2, [0, 1]))\n')
+check('0.1.9.7 matrix and tensor: from vectors and back, size, index, peak, support, transpose, *, tens2series', rc == 0
+      and '= matrix::float 2x2 (axis0, axis1), [2, 2], 4, 0.9' in o and '= [0.1, 0.9; 0.4, 0.2]' in o and '= 1.0, [-0.5, 1.5]' in o
+      and '= matrix::float 2x2 (axis1, axis0), 0.9' in o and '= [0.37000000000000005, 0.27; 0.12000000000000002, 0.4]' in o
+      and '= tensor::float 2x2x2 (axis0, axis1, axis2), [2, 2, 2], 7.0, {"domain": "axis2", "x": [0, 1], "values": [3.0, 7.0]}' in o, o + e)
+SER = ('# signet: out series::time::a, out series::distance::b, out series::doppler::c\nfrom signet import signals\n'
+       'signals.a = signals.series([1.0, 2.0], domain="time", start=0.0, step=1.0)\n'
+       'signals.b = signals.series([1.0, 0.0, 3.0], domain="distance", start=10.0, step=5.0)\n'
+       'signals.c = signals.series([2.0, 1.0], domain="doppler", start=-1.0, step=2.0)\n')
+MPY = ('# signet: out matrix::float::m, out tensor::complex::t\nfrom signet import signals\n'
+       'signals.m = signals.matrix([[1.0, None], [3.0, 4.0]], [("distance", [10.0, 20.0], "m"), ("doppler", [-1.0, 1.0])], {"A": [(1, 0)]})\n'
+       'signals.t = signals.tensor([[[1 + 1j, 2.0]], [[3.0, 4.0]]], [("x", [0, 1]), ("y", [0]), ("z", [5, 6])])\n')
+MRD = ('# signet: in matrix::float::m, in tensor::complex::t, out text::r\nfrom signet import signals\nm, t = signals.m, signals.t\n'
+       'signals.r = f"{type(m).__name__} {m.shape} {m.names} {m.regions} {type(t).__name__} {t.shape} {t.values[0][0][0]}"\n')
+d = folder(extra=[('ser.py', SER), ('pm.py', MPY), ('pr.py', MRD),
+                  ('a.sg', 'run(ser)\nlet m = series2mat(ser.a!, ser.b!)\necho(m, mat2series(m, "distance"), mat2series(m, 1, [1.0]))\n'
+                           'let t = series2tens(ser.a!, ser.b!, ser.c!)\necho(t, peak(t, "distance"), support(t))\n'),
+                  ('b.sg', 'run(ser)\necho(series2mat(ser.a!, ser.a!))\n'),
+                  ('c.sg', 'run(ser)\necho(mat2series(series2tens(ser.a!, ser.b!, ser.c!), 0))\n'),
+                  ('p.sg', 'run(pm)\necho(pm.m!, pm.t!, regions(pm.m!), region(pm.m!, "A")[1, 0])\n'
+                           'connect(pm.m!, pr.m)\nconnect(pm.t!, pr.t)\nrun(pr)\necho(pr.r!)\n')])
+rc, o, e = sh(d, 'python3 signet.py a.sg')
+check('0.1.9.7 series2mat, mat2series, series2tens; peak and support on a tensor', rc == 0
+      and '= matrix::float 2x3 (time, distance), {"domain": "distance", "x": [10.0, 15.0, 20.0], "values": [2.0, 0.0, 6.0]}, '
+          '{"domain": "distance", "x": [10.0, 15.0, 20.0], "values": [2.0, 0.0, 6.0]}' in o
+      and '= tensor::float 2x3x2 (time, distance, doppler), 20.0, [-0.5, 1.5; 7.5, 22.5; -2.0, 2.0]' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py b.sg')
+check('0.1.9.7 series2mat needs two different domains', rc != 0 and 'series2mat needs two different domains, got time, time' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py c.sg')
+check('0.1.9.7 mat2series takes a matrix, not a tensor', rc != 0 and 'mat2series takes a matrix, got tensor::float' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py p.sg')
+check('0.1.9.7 Matrix and Tensor in Python: written, read by Signet, read back', rc == 0
+      and '= matrix::float 2x2 (distance, doppler), 1 region, tensor::complex 2x1x2 (x, y, z), ["A"], 3.0' in o
+      and "pr.r! = \"Matrix (2, 2) ['distance', 'doppler'] {'A': [(1, 0)]} Tensor (2, 1, 2) (1+1j)\"" in o, o + e)
+if shutil.which('g++'):
+    MCPP = ('// signet: in matrix::float::m, in tensor::complex::t, out matrix::float::back, out text::r, out tensor::complex::tb\n'
+            '#include <signet.hpp>\n#include <cstdio>\nint main() {\n    auto m = signet::in<signet::Matrix>("m");\n'
+            '    auto t = signet::in<signet::Tensor>("t");\n    char b[256];\n'
+            '    std::snprintf(b, sizeof b, "%s %zu %zu %g %g %zu %g%+gi", m.names[0].c_str(), m.extents()[0], m.extents()[1],\n'
+            '                  m.at(1, 0), m.peak("doppler"), m.regions().size(), t.cat(0, 0, 0).real(), t.cat(0, 0, 0).imag());\n'
+            '    signet::out("r", std::string(b));\n    signet::out("back", m.region("A"));\n    signet::out("tb", t);\n}\n')
+    d = folder(extra=[('pm.py', MPY), ('cm.cpp', MCPP),
+                      ('c.sg', 'run(pm)\nconnect(pm.m!, cm.m)\nconnect(pm.t!, cm.t)\nrun(cm)\n'
+                               'echo(cm.r!, cm.back!, cm.tb!, cm.back![1, 0], cm.back![0, 0], cm.tb![0, 0, 0])\n')])
+    rc, o, e = sh(d, 'python3 signet.py c.sg', timeout=300)
+    check('0.1.9.7 signet::Matrix and signet::Tensor in C++: read, region, peak, written back', rc == 0
+          and '= "distance 2 2 3 1 1 1+1i", matrix::float 2x2 (distance, doppler), 1 region, tensor::complex 2x1x2 (x, y, z), 3.0, null, 1.0 + 1.0i' in o, o + e)
+else:
+    results.append(('0.1.9.7 signet::Matrix in C++', None, 'g++ not installed')); print('SKIP 0.1.9.7 signet::Matrix in C++ (g++ not installed)')
+if shutil.which('julia'):
+    d = folder(extra=[('pm.py', MPY),
+                      ('jm.jl', '# signet: in matrix::float::m, out tensor::float::t, out float::n\nusing Signet: signals, tensor\nm = signals.m\n'
+                                'signals.n = m.values[2, 1] + m.axes[1]["coords"][2] + m.regions[1].second[1][1]\n'
+                                'A = fill(NaN, 2, 1, 2); A[2, 1, 2] = 4.0\n'
+                                'signals.t = tensor(A, [("x", [0, 1]), ("y", [0]), ("z", [5, 6])]; regions=["B" => [(2, 1, 2)]])\n'),
+                      ('j.sg', 'run(pm)\nconnect(pm.m!, jm.m)\nrun(jm)\necho(jm.n!, jm.t!, jm.t![1, 0, 1], regions(jm.t!))\n')])
+    rc, o, e = sh(d, 'python3 signet.py j.sg')
+    check('0.1.9.7 matrix and tensor in Julia: read, written, regions kept', rc == 0
+          and '= 25.0, tensor::float 2x1x2 (x, y, z), 1 region, 4.0, ["B"]' in o, o + e)
+else:
+    results.append(('0.1.9.7 matrix and tensor in Julia', None, 'julia not installed')); print('SKIP 0.1.9.7 matrix and tensor in Julia (julia not installed)')
+
+# Assembly modules: GNU as through the C preprocessor, the C helper linked as an object
+ASM = """// signet: in float::volts, in float::amps, out float::watts
+#include "signet_asm.h"
+        .text
+        .globl  SIGNET_SYM(main)
+SIGNET_SYM(main):
+#if defined(__x86_64__) && defined(_WIN32)
+        sub     $56, %rsp               // Shadow space, aligned
+        lea     volts(%rip), %rcx
+        call    signet_get_double
+        movsd   %xmm0, 32(%rsp)
+        lea     amps(%rip), %rcx
+        call    signet_get_double
+        mulsd   32(%rsp), %xmm0
+        movapd  %xmm0, %xmm1            // Watts, the second argument
+        lea     watts(%rip), %rcx
+        xor     %r8d, %r8d              // No type
+        call    signet_put_double
+        xor     %eax, %eax
+        add     $56, %rsp
+        ret
+#elif defined(__x86_64__)
+        push    %rbx                    // Align the stack
+        sub     $16, %rsp
+        lea     volts(%rip), %rdi
+        call    SIGNET_SYM(signet_get_double)
+        movsd   %xmm0, (%rsp)
+        lea     amps(%rip), %rdi
+        call    SIGNET_SYM(signet_get_double)
+        mulsd   (%rsp), %xmm0           // Watts
+        lea     watts(%rip), %rdi
+        xor     %esi, %esi              // No type
+        call    SIGNET_SYM(signet_put_double)
+        add     $16, %rsp
+        pop     %rbx
+        xor     %eax, %eax
+        ret
+#elif defined(__aarch64__)
+        stp     x29, x30, [sp, -32]!
+        mov     x29, sp
+        adr     x0, volts
+        bl      SIGNET_SYM(signet_get_double)
+        str     d0, [sp, 16]
+        adr     x0, amps
+        bl      SIGNET_SYM(signet_get_double)
+        ldr     d1, [sp, 16]
+        fmul    d0, d1, d0              // Watts
+        adr     x0, watts
+        mov     x1, xzr                 // No type
+        bl      SIGNET_SYM(signet_put_double)
+        mov     w0, 0
+        ldp     x29, x30, [sp], 32
+        ret
+#endif
+volts:  .asciz  "volts"
+amps:   .asciz  "amps"
+watts:  .asciz  "watts"
+#if defined(__ELF__)
+        .section .note.GNU-stack,"",%progbits
+#endif
+"""
+if any(shutil.which(c) for c in ('gcc', 'cc', 'clang')):
+    d = folder(extra=[('multiply.s', ASM), ('w.sg', 'connect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\necho(multiply.watts!)\n')])
+    rc, o, e = sh(d, 'python3 signet.py w.sg', timeout=300)
+    check('0.1.9.7 multiply.s -> 6.0 (x86-64 or AArch64, one file)', rc == 0 and 'multiply.watts! = 6' in o, o + e)
+else:
+    results.append(('0.1.9.7 multiply.s', None, 'no C compiler')); print('SKIP 0.1.9.7 multiply.s (no C compiler)')
+rc, o, e = sh(folder(), 'python3 signet.py --toolchains')
+check('0.1.9.7 --toolchains names the processor assembly is built for', rc == 0 and re.search(r'^Assembly \((x86-64|aarch64|[\w-]+)\) ', o, re.M), o + e)
+d = folder()
+rc, o, e = sh(d, 'python3 signet.py --export-helpers include')
+check('0.1.9.7 signet_asm.h and signet_asm.c exported', rc == 0 and os.path.exists(d + '/include/signet_asm.h') and os.path.exists(d + '/include/signet_asm.c'), o + e)
+if shutil.which('gcc'):
+    rc, o, e = sh(d, 'gcc -O2 -std=c11 -c -I include include/signet_asm.c -o asm.o')
+    check('0.1.9.7 signet_asm.c compiles (signet.h with every function defined once)', rc == 0, e)
+
+# System files: .sgx written by Signet; .sgx, .sfx and .skx read alike
+d = folder(85, extra=[('w.sg', 'connect(12.0, multiply.volts)\nconnect(0.5, multiply.amps)\nrun(multiply)\necho(multiply.watts!)\n')])
+rc, o, e = sh(d, 'python3 signet.py w.sg --sgx')
+sgx = json.load(open(d + '/w.sgx')) if rc == 0 and os.path.exists(d + '/w.sgx') else {}
+check('0.1.9.7 --sgx writes the System file: wiring, modules with fingerprint and ports, connections, timing', rc == 0
+      and sgx.get('format') == '0.0.1' and sgx['wiring']['file'] == 'w.sg' and sgx['modules']['multiply']['file'] == 'multiply.py'
+      and len(sgx['modules']['multiply']['sha256']) == 64 and sgx['modules']['multiply']['ports']['out'] == {'watts': ['float']}
+      and len(sgx['connections']) == 2 and 'system' in sgx['timing'], o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sgx')
+check('0.1.9.7 a .sgx runs the System it holds', rc == 0 and 'multiply.watts! = 6' in o, o + e)
+shutil.copy(d + '/w.sgx', d + '/w.sfx'); shutil.copy(d + '/w.sgx', d + '/w.skx')
+rc, o, e = sh(d, 'python3 signet.py w.sfx --check'); rc2, o2, e2 = sh(d, 'python3 signet.py w.skx --graph')
+check('0.1.9.7 .sfx and .skx read the same: --check, --graph', rc == 0 and 'w.sfx: ok' in o and rc2 == 0 and 'digraph signet' in o2, o + e + o2 + e2)
+open(d + '/multiply.py', 'a').write('# changed\n')
+rc, o, e = sh(d, 'python3 signet.py w.sgx')
+check('0.1.9.7 a System file stops when a module has changed since', rc != 0 and 'w.sgx: multiply.py has changed since this System file was written' in o + e, o + e)
+json.dump(dict(sgx, format='9.9.9'), open(d + '/v.sgx', 'w'))
+rc, o, e = sh(d, 'python3 signet.py v.sgx')
+check('0.1.9.7 a System file of another format is refused', rc != 0 and "v.sgx is System file format '9.9.9'; this Signet reads 0.0.1" in o + e, o + e)
 
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')

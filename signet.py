@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import cmath
 import decimal
@@ -69,11 +70,14 @@ _KEYWORDS = {"let", "where", "connect", "if", "then", "else", "end", "and", "or"
              "when", "within", "by", "finish", "delay", "escape", "complete", "failed", "broken",
              "running", "column", "autorun", "for", "next", "index", "route", "exit", "merge", "interchange", "output",
              "function", "subprocess", "return", "in", "belongs", "befits", "comment", "xor", "lineage", "ex", "ab", "ad",
-             "elseif", "while", "per", "last"}          # while and per are reserved for a future version
+             "elseif", "while", "per", "last", "celerity", "sync", "status"}    # while and per are reserved for a future version
+_NEWLY_RESERVED = {"celerity", "sync", "status"}      # names until 26.b.0.1.9.7
 _MAX_NEST = 32                  # deepest vector of vectors that can be written
 _TYPE_WORDS = {"int", "float", "real", "num", "bool", "text", "complex", "vector", "series", "bus", "hex", "stream", "tuple",
-               "range", "bits", "fixed", "quaternion", "units", "hypercomplex", "tessar"}      # fixed and units are reserved for a future version
-_RESERVED_PORTS = {"write", "series", "stream", "sta", "lta", "lle", "lla"}
+               "range", "bits", "fixed", "quaternion", "units", "hypercomplex", "tessar", "matrix", "tensor"}      # fixed and units are reserved for a future version
+_RANK_WORD = {2: "matrix", 3: "tensor", 4: "tessar"}      # a named array, by its number of axes
+_WORD_RANK = {w: r for r, w in _RANK_WORD.items()}
+_RESERVED_PORTS = {"write", "series", "stream", "sta", "lta", "lle", "lla", "status"}    # point:status! is a test point's status
 _AFFIX = {"sta": "ex", "lta": "ab", "lle": "ad"}      # Finnish case endings and the Latin prefixes they stand for
 _SIG_TOKEN = re.compile(r"""
    (?P<ws>\s+)
@@ -167,6 +171,10 @@ def _code_part(text: str) -> str:
 
 
 def _sig_tokens(text: str, line: int) -> list:
+    return _case_tokens(_bare_tokens(text, line), line)
+
+
+def _bare_tokens(text: str, line: int) -> list:
     out, i = [], 0
     while i < len(text):
         m = _SIG_TOKEN.match(text, i)
@@ -183,7 +191,7 @@ def _sig_tokens(text: str, line: int) -> list:
             out.append(("ref" if k == "ref" else "path", t + ".sig"))
             continue
         out.append((kind, tok))
-    return _case_tokens(out, line)
+    return out
 
 
 def _case_tokens(toks: list, line: int) -> list:
@@ -206,6 +214,29 @@ def _case_tokens(toks: list, line: int) -> list:
             if kind == "path" and "." not in rest:
                 kind = "name"
         out.append((kind, tok))
+    return out
+
+
+def affix_warnings(code: str) -> list:
+    """Each Finnish case ending in the code (.sta, .lta, .lle), deprecated from 26.b.0.1.9.7, as
+    "line N: warning: ...", naming the Latin prefix to write instead."""
+    out = []
+    for n, text in enumerate(str(code or "").splitlines(), 1):
+        try:
+            toks = _bare_tokens(text, n)
+        except SignalError:
+            continue                    # the parser says why
+        for kind, tok in toks:
+            if kind not in ("path", "ref", "param") or not re.search(r"\.(?:sta|lta|lle)(?![A-Za-z0-9_])", tok):
+                continue
+            head, sep, rest = tok.rpartition(":") if kind == "ref" else ("", "", tok)
+            parts = rest.split(".")
+            found = [p for p in parts[1:] if p in _AFFIX]
+            if len(found) != 1:
+                continue
+            parts.remove(found[0])
+            out.append(f"line {n}: warning: {_bang(tok)}: case endings are deprecated; write "
+                       f"{_AFFIX[found[0]]} {_bang(head + sep + '.'.join(parts))}")
     return out
 
 
@@ -244,6 +275,8 @@ class _LineParser:
 
     def ident(self, what="a name"):
         kind, text = self.take()
+        if kind == "name" and text.lower() in _NEWLY_RESERVED:
+            raise self.err(f"{text} is a reserved word: choose another name")
         if kind != "name" or text.lower() in _KEYWORDS or text in _TYPE_WORDS:
             raise self.err(f"expected {what}, got {text!r}" if text else f"expected {what}")
         return text
@@ -1014,10 +1047,12 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
             opened[id(inner)] = opened.get(id(block), block[1])
         elif kind == "end":
             block = stack[-1][0]
-            if node[2] == "":
-                if block is None or block[0] not in ("function", "subprocess"):
-                    errors.append(f"line {line}: end what? write end if, end when, end function or end subprocess")
-                    continue
+            if node[2] == "":              # a bare end names its block (26.b.0.1.9.7)
+                errors.append(f"line {line}: end needs its block word: " + (f"end {block[0]}" if block is not None and block[0] != "for"
+                              else f"next {block[2]}" if block is not None else "end if, end when, end function or end subprocess"))
+                if block is not None:      # closes it all the same, so the error isn't repeated below
+                    stack.pop()
+                continue
             elif block is None or block[0] != node[2]:
                 errors.append(f"line {line}: end {node[2]} without {node[2]}")
                 continue
@@ -1389,18 +1424,20 @@ _TESS_MAX = 1_000_000          # cells in one tessar, kept in its .sig; larger o
 
 
 def _tessar_parts(v):
-    """(axis names, kind) of a valid tessar, kind "float" or "complex", or None. The first axis is its domain."""
+    """(axis names, kind) of a valid named array, kind "float" or "complex", or None: a matrix, tensor or tessar
+    (2, 3 or 4 axes; len(names) is its rank). The first axis is its domain. Only a tessar takes a lattice."""
     if not isinstance(v, dict) or not {"axes", "values"} <= set(v) <= {"axes", "values", "regions", "lattice"} \
-            or not isinstance(v["axes"], list) or len(v["axes"]) != 4 or ("lattice" in v and not _lattice_ok(v["lattice"])):
+            or not isinstance(v["axes"], list) or len(v["axes"]) not in _RANK_WORD \
+            or ("lattice" in v and (len(v["axes"]) != 4 or not _lattice_ok(v["lattice"]))):
         return None
-    vals = v["values"]
+    vals, r = v["values"], len(v["axes"])
     if isinstance(vals, list):
-        kind, shape = "float", _real_array(vals, 4)
-    elif _complex_depth(vals) == 4:
-        kind, shape = "complex", _real_array(vals["re"], 4)
+        kind, shape = "float", _real_array(vals, r)
+    elif _complex_depth(vals) == r:
+        kind, shape = "complex", _real_array(vals["re"], r)
     else:
         return None
-    if shape is None or len(shape) != 4:
+    if shape is None or len(shape) != r:
         return None
     names = []
     for a, n in zip(v["axes"], shape):
@@ -1412,7 +1449,34 @@ def _tessar_parts(v):
         names.append(a["name"].lower())
     if "regions" in v and not _regions_ok(v["regions"], vals["re"] if kind == "complex" else vals, shape):
         return None
-    return (names, kind) if len(set(names)) == 4 else None
+    return (names, kind) if len(set(names)) == r else None
+
+
+def _grid_word(v) -> str:
+    """matrix, tensor or tessar: a named array's word, by its rank."""
+    return _RANK_WORD[len(v["axes"])]
+
+
+def _cell_at(vals, idx):
+    for i in idx:
+        vals = vals[i]
+    return vals
+
+
+def _unravel(n: int, shape) -> tuple:
+    """Flat index n (row-major) as an index per axis."""
+    out = []
+    for m in reversed(shape):
+        n, i = divmod(n, m)
+        out.append(i)
+    return tuple(reversed(out))
+
+
+def _ravel(idx, shape) -> int:
+    n = 0
+    for i, m in zip(idx, shape):
+        n = n * m + i
+    return n
 
 
 def _lattice_ok(m) -> bool:
@@ -1433,11 +1497,9 @@ def _lattice_bad(v):
     if p is None:
         return None
     shape, cells = _tess_cells(v)
-    n1, n2, n3 = shape[1:]
     for n, c in enumerate(cells):
-        idx = (n // (n1 * n2 * n3), n // (n2 * n3) % n1, n // n3 % n2, n % n3)
-        if c is not None and sum(idx) % 2 != p:
-            return list(idx)
+        if c is not None and sum(_unravel(n, shape)) % 2 != p:
+            return list(_unravel(n, shape))
     return None
 
 
@@ -1449,7 +1511,7 @@ def _lattice_check(v, what: str) -> None:
 
 
 def _regions_ok(regions, vals, shape) -> bool:
-    """A tessar's regions, [{"id", "cells": [[i, j, k, l], ...]}]: named, each cell occupied and in one region only."""
+    """A named array's regions, [{"id", "cells": [[i, j, k, l], ...]}]: named, each cell occupied and in one region only."""
     if not isinstance(regions, list):
         return False
     ids, seen = set(), set()
@@ -1459,16 +1521,16 @@ def _regions_ok(regions, vals, shape) -> bool:
             return False
         ids.add(t["id"])
         for c in t["cells"]:
-            if not (isinstance(c, list) and len(c) == 4 and all(type(x) is int and 0 <= x < n for x, n in zip(c, shape))) \
-                    or tuple(c) in seen or vals[c[0]][c[1]][c[2]][c[3]] is None:
+            if not (isinstance(c, list) and len(c) == len(shape) and all(type(x) is int and 0 <= x < n for x, n in zip(c, shape))) \
+                    or tuple(c) in seen or _cell_at(vals, c) is None:
                 return False
             seen.add(tuple(c))
     return True
 
 
-def _tess_cap(n: int, line: int, d4: bool = False) -> None:
+def _tess_cap(n: int, line: int, d4: bool = False, word: str = "tessar") -> None:
     if (n + 1) // 2 > _TESS_MAX if d4 else n > _TESS_MAX:          # a D4 tessar counts its lattice cells, half of them
-        raise SignalError(line, f"a tessar holds at most {_TESS_MAX:,} cells{' on its D4 lattice' if d4 else ''}, got "
+        raise SignalError(line, f"a {word} holds at most {_TESS_MAX:,} cells{' on its D4 lattice' if d4 else ''}, got "
                                 f"{(n + 1) // 2 if d4 else n:,} (larger ones need a .npy sidecar, which isn't supported yet)")
 
 
@@ -1480,94 +1542,120 @@ def _reshape(flat: list, shape) -> list:
 
 
 def _tess_cells(v: dict) -> tuple:
-    """(shape, flat cells) of a tessar, row-major; a cell is a float, a complex or None."""
-    vals = v["values"]
-    flat = lambda a: [x for p in a for q in p for r in q for x in r]
+    """(shape, flat cells) of a named array, row-major; a cell is a float, a complex or None."""
+    vals, r = v["values"], len(v["axes"])
+    flat = lambda a, d=r: a if d == 1 else [x for p in a for x in flat(p, d - 1)]
     if isinstance(vals, dict):
         cells = [None if a is None or b is None else complex(a, b) for a, b in zip(flat(vals["re"]), flat(vals["im"]))]
-        return _real_array(vals["re"], 4), cells
-    return _real_array(vals, 4), flat(vals)
+        return _real_array(vals["re"], r), cells
+    return _real_array(vals, r), flat(vals)
 
 
 def _tess_value(axes: list, shape, cells: list) -> dict:
-    """A tessar value from its axes and flat cells; complex if any cell is."""
+    """A named array from its axes and flat cells; complex if any cell is."""
     if any(isinstance(c, complex) for c in cells):
         part = lambda f: _reshape([None if c is None else f(complex(c)) for c in cells], shape)
         return {"axes": axes, "values": {"re": part(lambda c: c.real), "im": part(lambda c: c.imag)}}
     return {"axes": axes, "values": _reshape(cells, shape)}
 
 
-def _flip4(vals):
-    """A tessar's nested values (axis 0 outermost) as a Signet 4-D vector (stored column by column: axis 3 outermost),
-    or back: t at (i, j, k, l) is v[i, j, k, l]."""
+def _flipn(vals, r: int):
+    """A named array's nested values (axis 0 outermost) as a Signet vector of r dimensions (stored column by column:
+    the last axis outermost), or back: m at (i, j) is v[i, j], t at (i, j, k, l) is v[i, j, k, l]."""
     if isinstance(vals, dict):
-        return {"re": _flip4(vals["re"]), "im": _flip4(vals["im"])}
-    a, b, c, d = _real_array(vals, 4)
-    return [[[[vals[i][j][k][m] for i in range(a)] for j in range(b)] for k in range(c)] for m in range(d)]
+        return {"re": _flipn(vals["re"], r), "im": _flipn(vals["im"], r)}
+    shape = _real_array(vals, r)
+    def build(idx):
+        if len(idx) == r:
+            return _cell_at(vals, idx[::-1])
+        return [build(idx + (i,)) for i in range(shape[r - 1 - len(idx)])]
+    return build(())
 
 
-def _as_tessar(sv: _SV, line: int, who: str) -> dict:
-    """A tessar value from a tessar or a 4-D vector v (axes axis0 to axis3, indexed from 0; v[i, j, k, l] is cell i, j, k, l)."""
-    v = sv.value
+def _vec_depth(v):
+    """How many dimensions a real or complex Signet vector has, or None."""
+    if isinstance(v, dict):
+        return _complex_depth(v)
+    a, d = v, 0
+    while isinstance(a, list):
+        d += 1
+        a = a[0] if a else None
+    return d
+
+
+def _as_tessar(sv: _SV, line: int, who: str, rank=4) -> dict:
+    """A named array from a named array or a vector of `rank` dimensions (rank None: 2 to 4) v, its axes axis0, axis1, ...,
+    indexed from 0: v[i, j, k, l] is cell i, j, k, l."""
+    v, want = sv.value, (rank,) if rank else tuple(_RANK_WORD)
+    words = _RANK_WORD[want[0]] if len(want) == 1 else "matrix, tensor or tessar"
     if not sv.file and _tessar_parts(v):
+        if len(v["axes"]) not in want:
+            raise SignalError(line, f"{who} takes a {words}, got {_show_type(sv)}")
         try:
             _lattice_check(v, f"{who}: {sv.source or 'this tessar'}")
         except ValueError as e:
             raise SignalError(line, str(e))
         return v
-    shape = None if sv.file else _real_array(v, 4) if isinstance(v, list) else \
-        _real_array(v["re"], 4) if _complex_depth(v) == 4 else None
-    if not shape or len(shape) != 4 or 0 in shape:
-        raise SignalError(line, f"{who} takes a tessar or a 4-D vector, got {_show_type(sv)}")
-    _tess_cap(math.prod(shape), line)
-    return {"axes": [{"name": f"axis{i}", "coords": list(range(n))} for i, n in enumerate(shape[::-1])], "values": _flip4(v)}
+    r = None if sv.file or not isinstance(v, (list, dict)) else _vec_depth(v)
+    shape = None if r not in want else _real_array(v, r) if isinstance(v, list) else _real_array(v["re"], r)
+    if not shape or len(shape) != r or 0 in shape:
+        dims = f"{rank}-D" if rank else "2-D to 4-D"
+        raise SignalError(line, f"{who} takes a {words}, or a {dims} vector, got {_show_type(sv)}")
+    _tess_cap(math.prod(shape), line, word=_RANK_WORD[r])
+    return {"axes": [{"name": f"axis{i}", "coords": list(range(n))} for i, n in enumerate(shape[::-1])], "values": _flipn(v, r)}
 
 
 def _tess_axis(v: dict, sv: _SV, line: int, who: str) -> int:
-    """The axis an argument names: its name as text, or its index 0 to 3."""
+    """The axis an argument names: its name as text, or its index from 0."""
     names = _tessar_parts(v)[0]
-    if not sv.file and type(sv.value) is int and 0 <= sv.value <= 3:
+    if not sv.file and type(sv.value) is int and 0 <= sv.value < len(names):
         return sv.value
     if not sv.file and isinstance(sv.value, str) and sv.value.lower() in names:
         return names.index(sv.value.lower())
-    raise SignalError(line, f"{who}: no axis {_show_value(sv) if not sv.file else _show_type(sv)}; this tessar has {', '.join(names)}")
+    raise SignalError(line, f"{who}: no axis {_show_value(sv) if not sv.file else _show_type(sv)}; this {_grid_word(v)} has {', '.join(names)}")
 
 
 def _strength(c) -> float:
     return -1.0 if c is None or (isinstance(c, float) and math.isnan(c)) else abs(c)
 
 
+_GRID_MAKE = {"series2mat": 2, "series2tens": 3, "series2tess": 4}      # a named array from rank-many series
+_GRID_SPLIT = {"mat2series": 2, "tens2series": 3, "tess2series": 4}     # a series out of one
+
+
 def _tessar_fn(name, args, line, ctx=None) -> _SV:
-    """series2tess(a, b, c, d): the outer product of four series, their domains its axes, a's first (the domain).
-    tess2series(t, axis): the strongest cell along an axis; tess2series(t, axis, at): the line through the cells
-    nearest at, the other three axes' coordinates in order. peak(t, axis): the strongest cell's coordinate on an axis.
-    support(t, axis): [lo, hi], how far the occupied cells reach on an axis, to their edges ([null, null] if none);
-    support(t): that for each axis. signature(t): the occupied cells' values, cropped to their bounding hypercuboid.
-    regions(t): the IDs of the tessar's regions; region(t, id): a tessar holding only that region's cells."""
-    if name == "series2tess":
-        axes, rows = [], []
+    """series2mat(a, b), series2tens(a, b, c), series2tess(a, b, c, d): the outer product of 2, 3 or 4 series, their
+    domains its axes, a's first (the domain). mat2series, tens2series, tess2series(t, axis): the strongest cell along an
+    axis; (t, axis, at): the line through the cells nearest at, the other axes' coordinates in order.
+    On a matrix, tensor or tessar: peak(t, axis), the strongest cell's coordinate on an axis; support(t, axis), [lo, hi],
+    how far the occupied cells reach on an axis, to their edges ([null, null] if none); support(t), that for each axis;
+    signature(t), the occupied cells' values, cropped to their bounding box; regions(t), the IDs of its regions;
+    region(t, id), the same array holding only that region's cells."""
+    if name in _GRID_MAKE:
+        r, axes, rows = _GRID_MAKE[name], [], []
+        word = ("two", "three", "four")[r - 2]
         for sv in args:
             p = None if sv.file else _series_parts(sv.value)
             if not p or p[1] == "quaternion":
-                raise SignalError(line, f"series2tess takes four float or complex series, got {_show_type(sv)}")
+                raise SignalError(line, f"{name} takes {word} float or complex series, got {_show_type(sv)}")
             vals = sv.value["values"]
             rows.append([None if a is None or b is None else complex(a, b) for a, b in zip(vals["re"], vals["im"])]
                         if isinstance(vals, dict) else list(vals))
             axes.append({"name": p[0], "coords": _series_x(sv.value)})
-        if len({a["name"] for a in axes}) != 4:
-            raise SignalError(line, f"series2tess needs four different domains, got {', '.join(a['name'] for a in axes)}")
-        shape = tuple(len(r) for r in rows)
-        _tess_cap(math.prod(shape), line)
+        if len({a["name"] for a in axes}) != r:
+            raise SignalError(line, f"{name} needs {word} different domains, got {', '.join(a['name'] for a in axes)}")
+        shape = tuple(len(x) for x in rows)
+        _tess_cap(math.prod(shape), line, word=_RANK_WORD[r])
         cells = []
-        for a in rows[0]:
-            for b in rows[1]:
-                ab = None if a is None or b is None else a * b
-                for c in rows[2]:
-                    abc = None if ab is None or c is None else ab * c
-                    cells += [None if abc is None or d is None else abc * d for d in rows[3]]
+        for combo in itertools.product(*rows):
+            c = combo[0]
+            for x in combo[1:]:
+                c = None if c is None or x is None else c * x
+            cells.append(c)
         v = _tess_value(axes, shape, cells)
         return _SV(v, infer_type(v))
-    v = _as_tessar(args[0], line, name)
+    v = _as_tessar(args[0], line, name, _GRID_SPLIT.get(name))
+    r, word = len(v["axes"]), _grid_word(v)
     if name == "regions":
         return _SV([t["id"] for t in v.get("regions", [])], "vector::text")
     shape, cells = _tess_cells(v)
@@ -1575,9 +1663,8 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
         hit = next((t for t in v.get("regions", []) if not args[1].file and t["id"] == args[1].value), None)
         if hit is None:
             raise SignalError(line, f"region: no region {_show_value(args[1]) if not args[1].file else _show_type(args[1])}; "
-                                    f"this tessar has {', '.join(t['id'] for t in v.get('regions', [])) or 'none'}")
-        n1, n2, n3 = shape[1:]
-        keep = {((i * n1 + j) * n2 + k) * n3 + m for i, j, k, m in hit["cells"]}
+                                    f"this {word} has {', '.join(t['id'] for t in v.get('regions', [])) or 'none'}")
+        keep = {_ravel(c, shape) for c in hit["cells"]}
         one = _tess_value(v["axes"], shape, [c if n in keep else None for n, c in enumerate(cells)])
         one["regions"] = [hit]
         if "lattice" in v:
@@ -1586,15 +1673,14 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
     if name in ("support", "signature") and len(args) == 1:
         box = _tess_bounds(shape, cells)
         if name == "support":
-            spans = [_tess_span(a["coords"], *b) for a, b in zip(v["axes"], box)]       # a 4 x 2 matrix: row k is axis k
-            return _SV([[r[0] for r in spans], [r[1] for r in spans]], "vector::vector::float")
+            spans = [_tess_span(a["coords"], *b) for a, b in zip(v["axes"], box)]       # a rank x 2 matrix: row k is axis k
+            return _SV([[x[0] for x in spans], [x[1] for x in spans]], "vector::vector::float")
         if box[0][0] is None:                # nothing occupied
             return _SV(None, "float")
         keep = [range(lo, hi + 1) for lo, hi in box]
-        n1, n2, n3 = shape[1:]
-        sub = [cells[((i * n1 + j) * n2 + k) * n3 + m] for i in keep[0] for j in keep[1] for k in keep[2] for m in keep[3]]
-        sig = _tess_value([dict(a, coords=[a["coords"][j] for j in r]) for a, r in zip(v["axes"], keep)],
-                          tuple(len(r) for r in keep), sub)
+        sub = [cells[_ravel(idx, shape)] for idx in itertools.product(*keep)]
+        sig = _tess_value([dict(a, coords=[a["coords"][j] for j in k]) for a, k in zip(v["axes"], keep)],
+                          tuple(len(k) for k in keep), sub)
         if v.get("regions"):              # their cells, counted from the crop's corner
             lo = [b[0] for b in box]
             sig["regions"] = [{"id": t["id"], "cells": [[x - o for x, o in zip(c, lo)] for c in t["cells"]]} for t in v["regions"]]
@@ -1608,11 +1694,11 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
     if name == "support":
         return _SV(_tess_span(ax["coords"], *_tess_bounds(shape, cells)[i]), "vector::float")
     stride = math.prod(shape[i + 1:])
-    if name == "tess2series" and len(args) == 3:
+    if name in _GRID_SPLIT and len(args) == 3:
         at = args[2]
-        others = [k for k in range(4) if k != i]
-        if at.file or not isinstance(at.value, list) or len(at.value) != 3 or not all(_is_num(e) for e in at.value):
-            raise SignalError(line, f"tess2series: at is the other three axes' coordinates "
+        others = [k for k in range(r) if k != i]
+        if at.file or not isinstance(at.value, list) or len(at.value) != r - 1 or not all(_is_num(e) for e in at.value):
+            raise SignalError(line, f"{name}: at is the other {'axis' if r == 2 else 'axes'}' coordinates "
                                     f"({', '.join(v['axes'][k]['name'] for k in others)}), got {_show_type(at)}")
         base = 0
         for k, x in zip(others, at.value):
@@ -1626,7 +1712,7 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
             if _strength(c) > _strength(best[j]):
                 best[j] = c
         line_cells = best
-    if name == "tess2series":
+    if name in _GRID_SPLIT:
         vals = line_cells
         if any(isinstance(c, complex) for c in vals):
             vals = {"re": [None if c is None else c.real for c in vals], "im": [None if c is None else c.imag for c in vals]}
@@ -1640,13 +1726,13 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
 
 def _tess_bounds(shape, cells) -> list:
     """Per axis, (first, last) index of the occupied cells, or (None, None) if none is."""
-    lo, hi = [None] * 4, [None] * 4
-    n1, n2, n3 = shape[1:]
+    r = len(shape)
+    lo, hi = [None] * r, [None] * r
     for n, c in enumerate(cells):
         if _strength(c) < 0:
             continue
-        idx = (n // (n1 * n2 * n3), n // (n2 * n3) % n1, n // n3 % n2, n % n3)
-        for a in range(4):
+        idx = _unravel(n, shape)
+        for a in range(r):
             lo[a] = idx[a] if lo[a] is None else min(lo[a], idx[a])
             hi[a] = idx[a] if hi[a] is None else max(hi[a], idx[a])
     return list(zip(lo, hi))
@@ -1693,7 +1779,7 @@ def infer_type(v) -> str:
             return f"series::{s[0]}::{s[1]}"
         t = _tessar_parts(v)
         if t:
-            return f"tessar::{t[1]}"
+            return f"{_RANK_WORD[len(t[0])]}::{t[1]}"
         if _stream_paths(v) is not None:
             return "stream"
         return "bus" if _is_bus(v) else ""
@@ -1760,6 +1846,8 @@ def type_ok(words, sv: _SV) -> bool:
             return _quat_depth(v) == k
         if words[k:] == ["hypercomplex"] and isinstance(v, dict):
             return k in (_complex_depth(v), _quat_depth(v))
+        if not words[k:] and isinstance(v, dict):     # vector:: alone takes a complex or quaternion vector, as a port does
+            return max(_complex_depth(v) or 0, _quat_depth(v) or 0) >= k
         return isinstance(v, list) and all(type_ok(rest, _SV(e)) for e in v)
     if w == "series":
         s = _series_parts(v)
@@ -1774,9 +1862,10 @@ def type_ok(words, sv: _SV) -> bool:
             elif r.lower() != s[0]:
                 return False
         return True
-    if w == "tessar":
+    if w in _WORD_RANK:                # matrix, tensor, tessar: a named array of 2, 3 or 4 axes
         t = _tessar_parts(v)
-        return bool(t) and all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t[1] for r in rest)
+        return bool(t) and len(t[0]) == _WORD_RANK[w] and \
+            all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t[1] for r in rest)
     return False                       # a file extension, but not a file
 
 
@@ -1838,12 +1927,14 @@ def _typed(words, sv: _SV, line: int) -> _SV:
         return _SV(Hex(sv.value), "hex", sv.source)
     if words == ["tuple"] and isinstance(sv.value, list) and not sv.file and sv.type.count("::") <= 1:
         return _SV(sv.value, "tuple", sv.source)
-    if words[:1] == ["tessar"] and not sv.file and not _tessar_parts(sv.value) and (isinstance(sv.value, (list, dict))):
-        sv = _SV(_as_tessar(sv, line, "::".join(words)), "", sv.source)      # a 4-D vector, with indexed axes
-    if words[:1] == ["tessar"] and _tessar_parts(sv.value):
-        _tess_cap(math.prod(_tess_cells(sv.value)[0]), line, _d4(sv.value) is not None)
-    if words[:4] == ["vector"] * 4 and not sv.file and _tessar_parts(sv.value):
-        sv = _SV(_flip4(sv.value["values"]), "", sv.source)                    # a tessar's cells, as a 4-D vector
+    rank = _WORD_RANK.get(words[0]) if words else None
+    if rank and not sv.file and not _tessar_parts(sv.value) and (isinstance(sv.value, (list, dict))):
+        sv = _SV(_as_tessar(sv, line, "::".join(words), rank), "", sv.source)      # a 2-D to 4-D vector, with indexed axes
+    if rank and not sv.file and _tessar_parts(sv.value):
+        _tess_cap(math.prod(_tess_cells(sv.value)[0]), line, _d4(sv.value) is not None, words[0])
+    t = None if sv.file else _tessar_parts(sv.value)
+    if t and words[:len(t[0])] == ["vector"] * len(t[0]) and words[len(t[0]):len(t[0]) + 1] != ["vector"]:
+        sv = _SV(_flipn(sv.value["values"], len(t[0])), "", sv.source)          # a named array's cells, as a vector
     if not type_ok(words, sv):
         raise SignalError(line, f"expected {'::'.join(words)}, got {_show_type(sv)}")
     return sv if sv.type else _SV(sv.value, "::".join(words), sv.source, sv.file)
@@ -2407,6 +2498,9 @@ def _length(name, args, line, ctx=None) -> _SV:
     if isinstance(v, dict) and _series_parts(v):
         vals = v["values"]
         return _SV(len(vals.get("re", vals.get("w"))) if isinstance(vals, dict) else len(vals), "int")
+    if not sv.file and _tessar_parts(v):              # a matrix, tensor or tessar: its axis lengths, or its cells
+        dims = [len(a["coords"]) for a in v["axes"]]
+        return _SV(dims, "vector::int") if name == "size" else _SV(math.prod(dims), "int")
     if isinstance(v, dict) and sv.type == "vector::quaternion" and _quat_depth(v) == 1 and not sv.file:
         return _SV([len(v["w"])] if name == "size" else len(v["w"]), "vector::int" if name == "size" else "int")
     if (isinstance(v, list) or (isinstance(v, dict) and sv.type.endswith("complex") and isinstance(v.get("re"), list))) \
@@ -2558,9 +2652,33 @@ def _matmul(a: _SV, b: _SV, line: int) -> _SV:
     return _from_matrix(out)
 
 
+def _named2(sv: _SV):
+    """A named matrix's (axes, its cells as a Signet 2-D array), or None."""
+    t = None if sv.file else _tessar_parts(sv.value)
+    if not t or len(t[0]) != 2:
+        return None
+    return sv.value["axes"], _SV(_flipn(sv.value["values"], 2), "vector::vector::" + t[1], sv.source)
+
+
+def _named_matmul(a: _SV, b: _SV, line: int) -> _SV:
+    """A * B with a named matrix: two named ones give one named by A's first axis and B's second."""
+    na, nb = _named2(a), _named2(b)
+    out = _matmul(na[1] if na else a, nb[1] if nb else b, line)
+    if not (na and nb):
+        return out
+    v = {"axes": [na[0][0], nb[0][1]], "values": _flipn(out.value, 2)}
+    return _SV(v, infer_type(v))
+
+
 def _transpose(name, args, line, ctx=None) -> _SV:
     sv = args[0]
     v = sv.value
+    n2 = _named2(sv)
+    if n2:                             # a named matrix: its axes swap, names and all
+        flip = lambda m: [list(r) for r in zip(*m)]
+        vals = v["values"]
+        out = {"axes": [n2[0][1], n2[0][0]], "values": {"re": flip(vals["re"]), "im": flip(vals["im"])} if isinstance(vals, dict) else flip(vals)}
+        return _SV(out, infer_type(out))
     if isinstance(v, dict) and sv.type.endswith("complex") and isinstance(v.get("re"), list):
         t = lambda m: [list(r) for r in zip(*m)] if m and isinstance(m[0], list) else [[e] for e in m]
         if any(isinstance(e, list) for r in v["re"] if isinstance(r, list) for e in r):
@@ -2708,6 +2826,7 @@ _DISPATCH = {"text2num": _text2num, "num2text": _num2text, "base": _base, "verso
          "sum": _reduce, "product": _reduce, "mean": _reduce, "std": _reduce, "rms": _reduce, "norm": _reduce,
          "sort": _sort, "length": _length, "size": _length, "dot": _dot, "cross": _dot, "transpose": _transpose,
          "series2tess": _tessar_fn, "tess2series": _tessar_fn, "peak": _tessar_fn, "support": _tessar_fn,
+         "series2mat": _tessar_fn, "mat2series": _tessar_fn, "series2tens": _tessar_fn, "tens2series": _tessar_fn,
          "signature": _tessar_fn, "regions": _tessar_fn, "region": _tessar_fn}
 
 _TRIG = ("sin", "cos", "tan", "asin", "acos", "atan")
@@ -2715,7 +2834,7 @@ _ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG     # one value in, on
 _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}     # built-in maths, and their argument counts
 _MATH.update({n: 1 for n in _TRIG})
 _MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "peak", "region") else 3 if n in ("base", "ang2quat")
-                  else 4 if n == "series2tess" else (2, 3) if n == "tess2series" else (1, 2) if n == "support" else 1)
+                  else _GRID_MAKE[n] if n in _GRID_MAKE else (2, 3) if n in _GRID_SPLIT else (1, 2) if n == "support" else 1)
               for n in _DISPATCH})
 _NO_STREAMS = "a function can't read streams: sample or freeze the stream first and pass in the value"
 _FUTURE = ()                    # built-ins reserved for a future version
@@ -3391,6 +3510,8 @@ def _eval(e, line: int, ctx) -> _SV:
         f = bus.value[e[2]]
         return _SV(f.get("value"), str(f.get("type") or ""), f"{e[1]}.{e[2]}")
     op, a, b = e[1], _eval(e[2], line, ctx), _eval(e[3], line, ctx)
+    if op == "*" and (_named2(a) or _named2(b)):
+        return _named_matmul(a, b, line)
     if op == "*" and _is_array(a) and _is_array(b):
         return _matmul(a, b, line)
     if op in ("+", "-", "*", "/"):
@@ -3495,6 +3616,10 @@ def _index(e, line: int, ctx) -> _SV:
             raise SignalError(line, "a range can't be sliced; use r[0] and r[1]")
         x = v["lo" if i == 0 else "hi"]
         return _SV(x, infer_type(x), f"{base.source or label}[{i}]")
+    t = None if base.file else _tessar_parts(v)
+    if t:                              # a matrix, tensor or tessar: m[i, j] is cell (i, j), as in its vector
+        base = _SV(_flipn(v["values"], len(t[0])), "vector::" * len(t[0]) + t[1], base.source)
+        v = base.value
     if (isinstance(v, list) and v and isinstance(v[0], list)) or spec[0] == "multi" \
             or (isinstance(v, dict) and isinstance(v.get("re"), list) and v["re"] and isinstance(v["re"][0], list)):
         return _index_array(base, spec, label, line, ctx)
@@ -3744,6 +3869,11 @@ def _show_value(sv: _SV) -> str:
             one = (lambda z: _cshow(z["re"], z["im"])) if cplx else (lambda x: _show_value(_SV(x, infer_type(x))))
             rows = [", ".join(one(x) for x in r) for r in zip(*n)]
             return "[" + "; ".join(rows) + (";" if len(rows) == 1 else "") + "]"      # written as it is typed in
+    t = None if sv.file else _tessar_parts(sv.value)
+    if t:                              # a named array's shape, not its cells
+        g = len(sv.value.get("regions", []))
+        return f"{_RANK_WORD[len(t[0])]}::{t[1]} " + "x".join(str(len(a["coords"])) for a in sv.value["axes"]) + \
+            f" ({', '.join(t[0])})" + (f", {g} region{'s' * (g != 1)}" if g else "")
     text = json.dumps(sv.value, ensure_ascii=False)
     return text if len(text) <= 200 else text[:200] + " ..."
 
@@ -4245,6 +4375,9 @@ class Sequence:
         self._exec = _Exec(host, module, self, lazy=True)
         self._exec.root = self.prog
         self._gen = self._exec.block(self.prog)
+        for w in affix_warnings(code):
+            self.event("warning", int(w.split()[1].rstrip(":")), text=w)
+            print("signet: " + w, file=sys.stderr)
 
     def event(self, name, line=None, **fields):
         t = 0.0 if self.t0 is None or self.now is None else round(self.now - self.t0, 3)
@@ -4441,7 +4574,8 @@ def _pshow(p):
 
 def connections(code: str, points: bool = False) -> list:
     """Every connect() in the code, without running it: [{line, module, port, types, refs, constants, buses,
-    conditional, point, stepped, sync}]; sync is True when sync(...) comes just before it. Stepped refs reach the connect only from a later line of its loop, so
+    conditional, point, stepped, sync, status}]; sync is True when sync(...) comes just before it; status lists the points whose
+    status (10:status!) it passes on. Stepped refs reach the connect only from a later line of its loop, so
     from the pass before. Cross-point connects (module "") only with points=True. Raises ValueError."""
     prog = parse_signals(code)
     names, out, subs, ahead = {}, [], {}, set()
@@ -4486,15 +4620,21 @@ def connections(code: str, points: bool = False) -> list:
                 now = _expr_sources(nd[2], {n: [e for e in es if (n, id(e)) not in ahead] for n, es in names.items()})[0]
                 out.append({"line": nd[1], "module": nd[4] or "", "port": nd[5], "types": nd[3], "refs": refs,
                             "constants": consts, "buses": buses, "conditional": cond, "point": _pshow(nd[6]),
-                            "stepped": [r for r in refs if r not in now], "sync": synced})
+                            "stepped": [r for r in refs if r not in now], "sync": synced, "status": _status_points(refs)})
             elif nd[0] == "route" and nd[2] == "exit":
                 refs, consts, buses = _expr_sources(nd[3], names)
                 for words, mod, port, point in nd[4]:
                     if mod is not None or points:
                         out.append({"line": nd[1], "module": mod or "", "port": port, "types": words, "refs": refs,
-                                    "constants": consts, "buses": buses, "conditional": cond, "point": _pshow(point), "sync": synced})
+                                    "constants": consts, "buses": buses, "conditional": cond, "point": _pshow(point), "sync": synced,
+                                    "status": _status_points(refs)})
     walk(prog, False)
     return out
+
+
+def _status_points(refs) -> list:
+    """The points whose status a connect passes on (10:status!): an operator's verdict, not a module's output."""
+    return [r.split(":")[0] for r in refs if re.fullmatch(r"[A-Za-z0-9_-]+:status\.sig", r)]
 
 
 _PROVENANCE = ("origin", "generated", "hash", "inputs", "module", "signet")
@@ -4711,7 +4851,8 @@ def _flat_shape(t: str, v):
             return "xs", [w[1], str(len(x))] + [_flat_item(e, True) for e in x] + [_flat_item(e, True) for e in vals]
         return "xc", [w[1], str(len(x))] + [_flat_item(e, True) for e in x] + \
             [_flat_item(e, True) for p in zip(vals["re"], vals["im"]) for e in p]
-    kind = (_tessar_parts(v) or (None, ""))[1] if w[0] == "tessar" else ""
+    t = _tessar_parts(v) if w[0] in _WORD_RANK else None
+    kind = t[1] if t and len(t[0]) == _WORD_RANK[w[0]] else ""
     if kind and (w[1:] in ([], ["num"], ["hypercomplex"]) or w[1:] in (["float"], ["real"]) and kind == "float"
                  or w[1:] == ["complex"] and kind == "complex"):
         toks = []
@@ -4724,9 +4865,10 @@ def _flat_shape(t: str, v):
         toks.append(str(len(regions)))
         for g in regions:
             toks += [_flat_tok(g["id"]), str(len(g["cells"]))] + [str(x) for c in g["cells"] for x in c]
-        m = v.get("lattice") or {"type": "Z4"}
+        m = v.get("lattice") or {"type": f"Z{len(t[0])}"}
         toks += [_flat_tok(a.get("units", "")) for a in v["axes"]] + [m["type"], str(m.get("parity", 0))]
-        return ("ts" if kind == "float" else "tc"), toks
+        tag = "" if len(t[0]) == 4 else str(len(t[0]))       # ts, tc: a tessar; ts2, tc3: a matrix, a tensor
+        return ("ts" if kind == "float" else "tc") + tag, toks
     return "json", [_flat_tok(json.dumps(v, ensure_ascii=False, separators=(",", ":")))]
 
 
@@ -4802,11 +4944,12 @@ def module_env(env: dict, prefix: str, module: str, inputs_path: str = "", celer
 _PY_HELPER = r'''# signet:  SIGNALS FOR MODULES; put on PYTHONPATH by Signet or Starfire
 import collections, json, math, os, re, time
 
-__all__ = ["signals", "Series", "Tessar", "Bus", "Stream", "Quaternion"]
+__all__ = ["signals", "Series", "Matrix", "Tensor", "Tessar", "Bus", "Stream", "Quaternion"]
 _PORT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _WORDS = {"int", "float", "num", "bool", "text", "complex", "vector", "series", "bus", "stream", "tuple", "bits", "range",
-          "quaternion", "hypercomplex", "tessar"}
+          "quaternion", "hypercomplex", "tessar", "matrix", "tensor"}
 _QPARTS = ("w", "x", "y", "z")
+_RANK_WORD = {2: "matrix", 3: "tensor", 4: "tessar"}
 
 
 class Quaternion(collections.namedtuple("Quaternion", _QPARTS)):
@@ -4905,13 +5048,20 @@ class Series:
         return f"Series(domain={self.domain!r}, n={len(self.values)})"
 
 
-class Tessar:
-    """A dense 4-D array with named axes, the first its domain: values[i][j][k][l], None or NaN an empty cell.
-    axes: four (name, coords) or (name, coords, units), or dicts with those keys. A numpy array keeps its axis order.
-    regions: optional {id: [(i, j, k, l), ...]}, the occupied cells each region holds (from 0; a cell in one region only).
-    lattice: optional {"type": "D4", "parity": 0 or 1}: only cells whose index sum has that parity may be occupied."""
+def _flat(a, r):
+    return a if r == 1 else [x for p in a for x in _flat(p, r - 1)]
+
+
+class _Grid:
+    """A dense array with named axes, the first its domain: a Matrix (2 axes), Tensor (3) or Tessar (4), as
+    values[i][j]..., None or NaN an empty cell. axes: (name, coords) or (name, coords, units), or dicts with those keys,
+    one per axis. A numpy array keeps its axis order. regions: optional {id: [(i, j, ...), ...]}, the occupied cells each
+    region holds (from 0; a cell in one region only). lattice (a tessar's only): optional {"type": "D4", "parity": 0 or 1}:
+    only cells whose index sum has that parity may be occupied."""
+    RANK = 4
 
     def __init__(self, values, axes, regions=None, lattice=None):
+        R, word = self.RANK, _RANK_WORD[self.RANK]
         if hasattr(values, "tolist"):
             values = values.tolist()
         self.axes = []
@@ -4919,23 +5069,24 @@ class Tessar:
             a = dict(a) if isinstance(a, dict) else dict(zip(("name", "coords", "units"), a))
             name = a.get("name")
             if not isinstance(name, str) or not _PORT.match(name) or name.lower() in _WORDS:
-                raise ValueError(f"bad tessar axis name {name!r}")
+                raise ValueError(f"bad {word} axis name {name!r}")
             e = {"name": name.lower(), "coords": [float(c) for c in _plain(a["coords"])]}
             if a.get("units"):
                 e["units"] = str(a["units"])
             self.axes.append(e)
-        if len(self.axes) != 4 or len({a["name"] for a in self.axes}) != 4:
-            raise ValueError("a tessar has four axes with different names")
+        if len(self.axes) != R or len({a["name"] for a in self.axes}) != R:
+            raise ValueError(f"a {word} has {('two', 'three', 'four')[R - 2]} axes with different names")
         try:      # plain nested lists of finite floats, ints and None go as they are: a radar frame is 262,144 cells
-            plain = all(e is None or (type(e) is float and math.isfinite(e)) or type(e) is int
-                        for p in values for q in p for r in q for e in r)
+            plain = all(e is None or (type(e) is float and math.isfinite(e)) or type(e) is int for e in _flat(values, R))
         except TypeError:
             plain = False
         self._js = values if plain and isinstance(values, list) else _out(values)
-        self.shape = _real(self._js["re"] if isinstance(self._js, dict) else self._js, 4)
+        self.shape = _real(self._js["re"] if isinstance(self._js, dict) else self._js, R)
         want = tuple(len(a["coords"]) for a in self.axes)
         if self.shape != want:
-            raise ValueError(f"tessar values must be 4-D and shaped like its axes, {want}")
+            raise ValueError(f"{word} values must be {R}-D and shaped like its axes, {want}")
+        if lattice and R != 4:
+            raise ValueError("only a tessar takes a lattice")
         lat = dict(lattice) if lattice else None
         if lat is not None and not (lat.get("type") in ("Z4", "D4") and set(lat) <= {"type", "parity"}
                                     and ("parity" in lat or lat["type"] == "Z4") and lat.get("parity", 0) in (0, 1)):
@@ -4943,7 +5094,7 @@ class Tessar:
         d4 = lat is not None and lat["type"] == "D4"
         cells = (math.prod(want) + 1) // 2 if d4 else math.prod(want)    # a D4 tessar counts its lattice cells
         if cells > 1_000_000:
-            raise ValueError(f"a tessar holds at most 1,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
+            raise ValueError(f"a {word} holds at most 1,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
         if d4:
             occ = self._js["re"] if isinstance(self._js, dict) else self._js
             bad = next(([i, j, k, m] for i, p in enumerate(occ) for j, q in enumerate(p) for k, r in enumerate(q)
@@ -4957,8 +5108,8 @@ class Tessar:
         for tid, cells in (regions or {}).items():
             cells = [tuple(int(x) for x in c) for c in cells]
             if not isinstance(tid, str) or not _PORT.match(tid) or not cells \
-                    or any(len(c) != 4 or not all(0 <= x < n for x, n in zip(c, want)) for c in cells):
-                raise ValueError(f"bad region {tid!r}: a name, and cells (i, j, k, l) inside {want}")
+                    or any(len(c) != R or not all(0 <= x < n for x, n in zip(c, want)) for c in cells):
+                raise ValueError(f"bad region {tid!r}: a name, and cells ({', '.join('ijkl'[:R])}) inside {want}")
             self.regions[tid] = cells
 
     def coords(self, axis):
@@ -4974,7 +5125,22 @@ class Tessar:
         return js
 
     def __repr__(self):
-        return f"Tessar(axes={self.names}, shape={self.shape}, regions={list(self.regions)})"
+        return f"{type(self).__name__}(axes={self.names}, shape={self.shape}, regions={list(self.regions)})"
+
+
+class Matrix(_Grid):
+    """A dense 2-D array with named axes: values[i][j]. See _Grid."""
+    RANK = 2
+
+
+class Tensor(_Grid):
+    """A dense 3-D array with named axes: values[i][j][k]. See _Grid."""
+    RANK = 3
+
+
+class Tessar(_Grid):
+    """A dense 4-D array with named axes, the first its domain: values[i][j][k][l]. See _Grid."""
+    RANK = 4
 
 
 class Stream:
@@ -5123,7 +5289,7 @@ def _part(v, f):
 
 def _out(v):
     # A Python value as JSON: NaN/None -> null, complex -> {"re", "im"}.
-    if isinstance(v, (Series, Tessar)):
+    if isinstance(v, (Series, _Grid)):
         return v._json()
     if not isinstance(v, Quaternion):
         v = _plain(v)
@@ -5189,10 +5355,13 @@ def _series(v):
 
 
 def _tessar(v):
+    # (rank, kind) of a matrix, tensor or tessar, or None
     if not (isinstance(v, dict) and {"axes", "values"} <= set(v) <= {"axes", "values", "regions", "lattice"}
-            and isinstance(v["axes"], list) and len(v["axes"]) == 4):
+            and isinstance(v["axes"], list) and len(v["axes"]) in _RANK_WORD):
         return None
-    return "complex" if _cdepth(v["values"]) == 4 else "float" if _real(v["values"], 4) is not None else None
+    r = len(v["axes"])
+    kind = "complex" if _cdepth(v["values"]) == r else "float" if _real(v["values"], r) is not None else None
+    return (r, kind) if kind else None
 
 
 def _infer(v):
@@ -5207,7 +5376,7 @@ def _infer(v):
     if isinstance(v, dict):
         d, q, s, t = _cdepth(v), _qdepth(v), _series(v), _tessar(v)
         return "vector::" * d + "complex" if d is not None else "vector::" * q + "quaternion" if q is not None \
-            else f"series::{s[0]}::{s[1]}" if s else f"tessar::{t}" if t else ""
+            else f"series::{s[0]}::{s[1]}" if s else f"{_RANK_WORD[t[0]]}::{t[1]}" if t else ""
     if isinstance(v, list):
         inner = {_infer(e) for e in v}
         if inner and inner <= {"int", "float"}:
@@ -5262,9 +5431,9 @@ def _ok(words, v):
                                if r in ("float", "real", "complex", "num", "quaternion", "hypercomplex") else r.lower() == s[0] for r in rest)
     if w == "bus":                     # a dict of {"value", "type"} Signals, perhaps none
         return isinstance(v, dict) and all(isinstance(e, dict) and "value" in e for e in v.values())
-    if w == "tessar":
+    if w in ("matrix", "tensor", "tessar"):
         t = _tessar(v)
-        return bool(t) and all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t for r in rest)
+        return bool(t) and _RANK_WORD[t[0]] == w and all(r in ("num", "hypercomplex") or (r if r != "real" else "float") == t[1] for r in rest)
     return False
 
 
@@ -5302,9 +5471,9 @@ def _in(entry):
             return Series(vals, v["domain"], x=v["x"])
         s = Series(vals, v["domain"], start=v["start"], step=v["step"])
         return s
-    if words[:1] == ["tessar"] and isinstance(v, dict):
+    if words[:1] and words[0] in ("matrix", "tensor", "tessar") and isinstance(v, dict):
         vals = v["values"]
-        return Tessar(_cplx(vals["re"], vals["im"]) if isinstance(vals, dict) else _nan(vals), v["axes"],
+        return {"matrix": Matrix, "tensor": Tensor, "tessar": Tessar}[words[0]](_cplx(vals["re"], vals["im"]) if isinstance(vals, dict) else _nan(vals), v["axes"],
                       {t["id"]: t["cells"] for t in v.get("regions", [])}, v.get("lattice"))
     if _qdepth(v) is not None:
         return _quats(v)
@@ -5339,7 +5508,7 @@ class _Signals:
 
     def write(self, port, value, type=None):
         """Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given."""
-        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "bridge"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "matrix", "tensor", "bridge", "status"):
             raise ValueError(f"{port!r} can't be a port name")
         js = _out(value)
         if type:
@@ -5371,6 +5540,14 @@ class _Signals:
         """A series to write: signals.out = signals.series(v, domain="time", start=0.0, step=0.1)."""
         return Series(values, domain, x=x, start=start, step=step)
 
+    def matrix(self, values, axes, regions=None):
+        """A matrix to write: signals.out = signals.matrix(v, [("distance", r, "m"), ("doppler", d, "m/s")])."""
+        return Matrix(values, axes, regions)
+
+    def tensor(self, values, axes, regions=None):
+        """A tensor to write, as signals.matrix, with three axes."""
+        return Tensor(values, axes, regions)
+
     def tessar(self, values, axes, regions=None, lattice=None):
         """A tessar to write: signals.out = signals.tessar(v, [("distance", r, "m"), ...], {"T12345": [(i, j, k, l)]});
         lattice={"type": "D4", "parity": 0} for data on the D4 lattice (a checkerboard)."""
@@ -5397,7 +5574,7 @@ class _Signals:
     def stream(self, port, domain="time", window=1024):
         """An output stream, <prefix>-<module>.<port>.sig: out = signals.stream("volts"); out.write(t, v).
         It keeps the last `window` samples; Signet stamps it when the module ends."""
-        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "bridge"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "matrix", "tensor", "bridge", "status"):
             raise ValueError(f"{port!r} can't be a port name")
         if not isinstance(domain, str) or not _PORT.match(domain) or domain.lower() in _WORDS:
             raise ValueError(f"bad stream domain {domain!r}")
@@ -5414,7 +5591,7 @@ signals = _Signals()
 _JL_HELPER = r'''# Signet.jl:  SIGNALS FOR MODULES; needs JSON (or JSON3), put on JULIA_LOAD_PATH by Signet or Starfire
 module Signet
 
-export signals, series, Series, tessar, Tessar, stream, Stream, StreamIn, sample, samples, ended
+export signals, series, Series, matrix, tensor, tessar, Grid, Tessar, stream, Stream, StreamIn, sample, samples, ended
 
 const PORT = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
@@ -5449,35 +5626,44 @@ function series(values::AbstractVector; domain::AbstractString, x=nothing, start
     Series(lowercase(domain), xs, collect(values), Float64(start), Float64(step))
 end
 
-# A dense 4-D array with named axes, the first its domain: values[i, j, k, l], NaN an empty cell.
-# regions: id => the cells (i, j, k, l) it holds, from 1, in order. lattice: empty (Z4), or "type" => "D4", "parity" => 0 or 1
-# (the index sum, counted from 0, of the occupied cells, mod 2).
-struct Tessar
+# A dense array with named axes, the first its domain: a matrix (N = 2), tensor (3) or tessar (4), values[i, j, ...],
+# NaN an empty cell. regions: id => the cells (i, j, ...) it holds, from 1, in order. lattice (a tessar's only): empty (Z4),
+# or "type" => "D4", "parity" => 0 or 1 (the index sum, counted from 0, of the occupied cells, mod 2).
+struct Grid{N}
     axes::Vector{Dict{String,Any}}
-    values::Array{<:Number,4}
-    regions::Vector{Pair{String,Vector{NTuple{4,Int}}}}
+    values::Array{<:Number,N}
+    regions::Vector{Pair{String,Vector{NTuple{N,Int}}}}
     lattice::Dict{String,Any}
 end
+const Tessar = Grid{4}
+const GRIDWORD = Dict(2 => "matrix", 3 => "tensor", 4 => "tessar")
 
-# axes: four (name, coords) or (name, coords, units), or Dicts with those keys; regions: id => [(i, j, k, l), ...]
-function tessar(values::AbstractArray{<:Number,4}, spec; regions=Pair{String,Vector{NTuple{4,Int}}}[], lattice=nothing)
+# axes: (name, coords) or (name, coords, units), or Dicts with those keys, one per axis; regions: id => [(i, j, ...), ...]
+matrix(values::AbstractArray{<:Number,2}, spec; regions=()) = grid(values, spec; regions=regions)
+tensor(values::AbstractArray{<:Number,3}, spec; regions=()) = grid(values, spec; regions=regions)
+tessar(values::AbstractArray{<:Number,4}, spec; regions=(), lattice=nothing) =
+    grid(values, spec; regions=regions, lattice=lattice)
+
+function grid(values::AbstractArray{<:Number,N}, spec; regions=(), lattice=nothing) where {N}
+    word = GRIDWORD[N]
     ax = Dict{String,Any}[]
     for a in spec
         d = a isa AbstractDict ? Dict{String,Any}(string(k) => e for (k, e) in a) : Dict{String,Any}(zip(("name", "coords", "units"), a))
         name = string(d["name"])
-        occursin(PORT, name) || error("bad tessar axis name $name")
+        occursin(PORT, name) || error("bad $word axis name $name")
         e = Dict{String,Any}("name" => lowercase(name), "coords" => Float64.(collect(d["coords"])))
         isempty(string(get(d, "units", ""))) || (e["units"] = string(d["units"]))
         push!(ax, e)
     end
-    (length(ax) == 4 && length(unique(a["name"] for a in ax)) == 4) || error("a tessar has four axes with different names")
-    size(values) == Tuple(length(a["coords"]) for a in ax) || error("tessar values must be shaped like its axes")
+    (length(ax) == N && length(unique(a["name"] for a in ax)) == N) || error("a $word has $N axes with different names")
+    size(values) == Tuple(length(a["coords"]) for a in ax) || error("$word values must be shaped like its axes")
+    (lattice === nothing || N == 4) || error("only a tessar takes a lattice")
     lat = lattice === nothing ? Dict{String,Any}() : Dict{String,Any}(string(k) => e for (k, e) in lattice)
     isempty(lat) || (get(lat, "type", "") in ("Z4", "D4") && issubset(keys(lat), ("type", "parity")) &&
                      (lat["type"] == "Z4" || get(lat, "parity", -1) in (0, 1))) || error("bad lattice $lattice")
     d4 = get(lat, "type", "") == "D4"
     cells = d4 ? (length(values) + 1) ÷ 2 : length(values)          # a D4 tessar counts its lattice cells
-    cells <= 1_000_000 || error("a tessar holds at most 1,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
+    cells <= 1_000_000 || error("a $word holds at most 1,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
     if d4
         for I in CartesianIndices(values)
             c = values[I]
@@ -5487,17 +5673,33 @@ function tessar(values::AbstractArray{<:Number,4}, spec; regions=Pair{String,Vec
         end
     end
     get(lat, "type", "") == "Z4" && (lat = Dict{String,Any}())
-    tr = [String(k) => [NTuple{4,Int}(c) for c in cs] for (k, cs) in regions]
+    tr = Pair{String,Vector{NTuple{N,Int}}}[String(k) => [NTuple{N,Int}(c) for c in cs] for (k, cs) in regions]
     for (k, cs) in tr
         (occursin(PORT, k) && !isempty(cs) && all(c -> checkbounds(Bool, values, c...), cs)) || error("bad region $k")
     end
-    Tessar(ax, collect(values), tr, lat)
+    Grid{N}(ax, collect(values), tr, lat)
 end
 
-# Nested JSON lists, values[i][j][k][l], as a 4-D array; null -> NaN
-tessarray(n) = [n[i][j][k][l] === nothing ? NaN : Float64(n[i][j][k][l])
-                for i in 1:length(n), j in 1:length(n[1]), k in 1:length(n[1][1]), l in 1:length(n[1][1][1])]
-nest(f, A) = Any[Any[Any[Any[f(A[i, j, k, l]) for l in axes(A, 4)] for k in axes(A, 3)] for j in axes(A, 2)] for i in axes(A, 1)]
+# Nested JSON lists, values[i][j]..., N deep, as an N-D array; null -> NaN
+function gridarray(n, N)
+    dims, a = Int[], n
+    for _ in 1:N
+        push!(dims, length(a))
+        a = isempty(a) ? a : a[1]
+    end
+    A = Array{Float64,N}(undef, dims...)
+    for I in CartesianIndices(A)
+        x = n
+        for i in Tuple(I)
+            x = x[i]
+        end
+        A[I] = x === nothing ? NaN : Float64(x)
+    end
+    A
+end
+tessarray(n) = gridarray(n, 4)
+nestat(f, A, I) = length(I) == ndims(A) ? f(A[I...]) : Any[nestat(f, A, (I..., i)) for i in axes(A, length(I) + 1)]
+nest(f, A) = nestat(f, A, ())
 
 struct Signals end
 const signals = Signals()
@@ -5556,11 +5758,11 @@ function invalue(v, t::AbstractString)
                v["values"] isa Dict ? cplx(v["values"]["re"], v["values"]["im"]) : nan(v["values"])
         haskey(v, "x") && return series(vals; domain=v["domain"], x=v["x"])
         return series(vals; domain=v["domain"], start=v["start"], step=v["step"])
-    elseif !isempty(words) && words[1] == "tessar" && v isa Dict
-        vals = v["values"]
-        tr = [String(t["id"]) => [Tuple(Int.(c) .+ 1) for c in t["cells"]] for t in get(v, "regions", [])]
-        return tessar(vals isa Dict ? complex.(tessarray(vals["re"]), tessarray(vals["im"])) : tessarray(vals), v["axes"]; regions=tr,
-                      lattice=get(v, "lattice", nothing))
+    elseif !isempty(words) && words[1] in ("matrix", "tensor", "tessar") && v isa Dict
+        vals, N = v["values"], length(v["axes"])
+        tr = Pair{String,Vector{NTuple{N,Int}}}[String(t["id"]) => [NTuple{N,Int}(Int.(c) .+ 1) for c in t["cells"]] for t in get(v, "regions", [])]
+        return grid(vals isa Dict ? complex.(gridarray(vals["re"], N), gridarray(vals["im"], N)) : gridarray(vals, N), v["axes"]; regions=tr,
+                    lattice=get(v, "lattice", nothing))
     elseif !isempty(words) && words[1] == "range" && v isa Dict
         return (v["lo"], v["hi"])
     elseif !isempty(words) && words[1] == "stream" && v isa Dict
@@ -5654,7 +5856,7 @@ jsonable(v::Series) = begin
     end
     d
 end
-jsonable(v::Tessar) = begin
+jsonable(v::Grid) = begin
     d = Dict{String,Any}("axes" => v.axes, "values" => (eltype(v.values) <: Complex ?
         Dict("re" => nest(c -> jsonable(real(c)), v.values), "im" => nest(c -> jsonable(imag(c)), v.values)) : nest(jsonable, v.values)))
     isempty(v.regions) || (d["regions"] = [Dict("id" => k, "cells" => [collect(c) .- 1 for c in cs]) for (k, cs) in v.regions])
@@ -5687,7 +5889,7 @@ function infer(v)
         d = qdepth(v)
         d >= 0 && return "vector::"^d * "quaternion"
         haskey(v, "domain") && return "series::$(v["domain"])::" * seriestype(v)
-        haskey(v, "axes") && return "tessar::" * (v["values"] isa AbstractDict ? "complex" : "float")
+        haskey(v, "axes") && return get(GRIDWORD, length(v["axes"]), "tessar") * "::" * (v["values"] isa AbstractDict ? "complex" : "float")
         return ""
     end
     if v isa AbstractVector
@@ -5720,8 +5922,8 @@ function ok(words, v)
         kind = seriestype(v)
         return all(r -> r in ("float", "complex", "quaternion") ? r == kind : r == "hypercomplex" || lowercase(r) == v["domain"], rest)
     end
-    if w == "tessar"
-        v isa AbstractDict && haskey(v, "axes") || return false
+    if w in ("matrix", "tensor", "tessar")
+        v isa AbstractDict && haskey(v, "axes") && get(GRIDWORD, length(v["axes"]), "") == w || return false
         kind = v["values"] isa AbstractDict ? "complex" : "float"
         return all(r -> r in ("float", "complex") ? r == kind : r in ("num", "hypercomplex"), rest)
     end
@@ -5730,7 +5932,7 @@ end
 
 # Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given.
 function Base.write(::Signals, port::AbstractString, v, type::AbstractString="")
-    (occursin(PORT, port) && !(port in ("write", "series", "tessar"))) || error("$port can't be a port name")
+    (occursin(PORT, port) && !(port in ("write", "series", "matrix", "tensor", "tessar", "status"))) || error("$port can't be a port name")
     js = jsonable(v)
     if !isempty(type)
         words = filter(!isempty, split(type, "::"))
@@ -5773,7 +5975,7 @@ mutable struct Stream
 end
 
 function stream(port::AbstractString; domain::AbstractString="time", window::Integer=1024)
-    (occursin(PORT, port) && !(port in ("write", "series", "stream", "tessar"))) || error("$port can't be a port name")
+    (occursin(PORT, port) && !(port in ("write", "series", "stream", "matrix", "tensor", "tessar", "status"))) || error("$port can't be a port name")
     occursin(PORT, domain) || error("bad stream domain $domain")
     window > 0 || error("a stream's window must be above 0")
     Stream(port, lowercase(domain), window, 0, "", Float64[], ComplexF64[])
@@ -5831,6 +6033,7 @@ _CPP_HELPER = r'''// signet.hpp:  SIGNALS FOR C++ MODULES (C++23, standard libra
 #include <string>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace signet {
@@ -5846,44 +6049,55 @@ using Complex = std::complex<double>;
 struct Quaternion { double w = 0, x = 0, y = 0, z = 0; };      // w + xi + yj + zk
 using QuaternionSeries = SeriesOf<Quaternion>;
 
-// A real tessar: four named axes (the first its domain), its cells with axis 0 outermost (NaN is empty), and its
-// regions, id -> cells (i, j, k, l) from 0. support, peak, region and regions work as they do in Signet.
-// A tessar's lattice: Z4 (every cell) or D4 (only cells whose index sum has this parity)
+// A real matrix (N = 2 axes), tensor (3) or tessar (4): its named axes (the first its domain), its cells with axis 0
+// outermost (NaN is empty), and its regions, id -> cells (i, j, ...) from 0. support, peak, region and regions work as
+// they do in Signet. A tessar's lattice: Z4 (every cell) or D4 (only cells whose index sum has this parity)
 struct Lattice {
     std::string type = "Z4";
     int parity = 0;
 };
 
-struct Tessar {
+template <size_t N> struct Grid {
+    static_assert(N >= 2 && N <= 4, "a matrix, tensor or tessar has 2, 3 or 4 axes");
     std::vector<std::string> names;
     std::vector<std::vector<double>> coords;
-    std::vector<double> cells;                  // NaN if empty; a complex tessar's real parts
-    std::vector<std::pair<std::string, std::vector<std::array<size_t, 4>>>> regs;
-    std::vector<std::string> units = std::vector<std::string>(4);
-    std::vector<double> imag;                   // a complex tessar's imaginary parts; empty if real
+    std::vector<double> cells;                  // NaN if empty; a complex one's real parts
+    std::vector<std::pair<std::string, std::vector<std::array<size_t, N>>>> regs;
+    std::vector<std::string> units = std::vector<std::string>(N);
+    std::vector<double> imag;                   // a complex one's imaginary parts; empty if real
     Lattice lattice;
 
-    // Read-only, without copying: the cells, axis 0 outermost, and the four extents
+    static std::string word() { return N == 2 ? "matrix" : N == 3 ? "tensor" : "tessar"; }
+    // Read-only, without copying: the cells, axis 0 outermost, and the extents
     const double* data() const { return cells.data(); }
     const double* imag_data() const { return imag.empty() ? nullptr : imag.data(); }
-    std::array<size_t, 4> extents() const { return {coords[0].size(), coords[1].size(), coords[2].size(), coords[3].size()}; }
+    std::array<size_t, N> extents() const { std::array<size_t, N> e{}; for (size_t k = 0; k < N; k++) e[k] = coords[k].size(); return e; }
     bool is_complex() const { return !imag.empty(); }
+    // A cell's place in cells: index(i, j, ...), one index per axis
+    template <class... I> size_t index(I... i) const {
+        static_assert(sizeof...(I) == N, "one index per axis");
+        const size_t x[] = {size_t(i)...};
+        size_t n = 0;
+        for (size_t k = 0; k < N; k++) n = n * coords[k].size() + x[k];
+        return n;
+    }
     // One cell as complex: {NaN, NaN} if empty
-    std::complex<double> cat(size_t i, size_t j, size_t k, size_t l) const {
-        size_t n = i * stride(0) + j * stride(1) + k * stride(2) + l;
+    template <class... I> std::complex<double> cat(I... i) const {
+        size_t n = index(i...);
         return {cells.at(n), imag.empty() ? (std::isnan(cells[n]) ? NAN : 0.0) : imag.at(n)};
     }
 
     size_t axis(const std::string& a) const {
         for (size_t k = 0; k < names.size(); k++) if (names[k] == a) return k;
-        throw std::invalid_argument("this tessar has no axis " + a);
+        throw std::invalid_argument("this " + word() + " has no axis " + a);
     }
-    size_t stride(size_t k) const { size_t s = 1; for (size_t m = k + 1; m < 4; m++) s *= coords[m].size(); return s; }
-    // One cell: at(i, j, k, l); NaN if empty
-    double at(size_t i, size_t j, size_t k, size_t l) const { return cells.at(i * stride(0) + j * stride(1) + k * stride(2) + l); }
+    size_t stride(size_t k) const { size_t s = 1; for (size_t m = k + 1; m < N; m++) s *= coords[m].size(); return s; }
+    // One cell: at(i, j, ...); NaN if empty
+    template <class... I> double at(I... i) const { return cells.at(index(i...)); }
 #if defined(__cpp_lib_mdspan)
-    // The cells as a 4-D view: view()[i, j, k, l]
-    auto view() const { return std::mdspan(cells.data(), coords[0].size(), coords[1].size(), coords[2].size(), coords[3].size()); }
+    // The cells as an N-D view: view()[i, j, ...]
+    auto view() const { return view_(std::make_index_sequence<N>{}); }
+    template <size_t... K> auto view_(std::index_sequence<K...>) const { return std::mdspan(cells.data(), coords[K].size()...); }
 #endif
     std::vector<std::string> regions() const { std::vector<std::string> r; for (const auto& g : regs) r.push_back(g.first); return r; }
     // [lo, hi]: how far the occupied cells reach on an axis, to their edges; NaN, NaN if none is occupied
@@ -5912,21 +6126,25 @@ struct Tessar {
         return best[j] < 0 ? NAN : coords[k][j];
     }
     // Only that region's cells
-    Tessar region(const std::string& id) const {
+    Grid region(const std::string& id) const {
         for (const auto& g : regs) {
             if (g.first != id) continue;
-            Tessar t{names, coords, std::vector<double>(cells.size(), NAN), {g}, units,
-                     imag.empty() ? std::vector<double>{} : std::vector<double>(imag.size(), NAN), lattice};
+            Grid t{names, coords, std::vector<double>(cells.size(), NAN), {g}, units,
+                   imag.empty() ? std::vector<double>{} : std::vector<double>(imag.size(), NAN), lattice};
             for (const auto& c : g.second) {
-                size_t n = c[0] * stride(0) + c[1] * stride(1) + c[2] * stride(2) + c[3];
+                size_t n = 0;
+                for (size_t k = 0; k < N; k++) n = n * coords[k].size() + c[k];
                 t.cells[n] = cells[n];
                 if (!imag.empty()) t.imag[n] = imag[n];
             }
             return t;
         }
-        throw std::invalid_argument("this tessar has no region " + id);
+        throw std::invalid_argument("this " + word() + " has no region " + id);
     }
 };
+using Matrix = Grid<2>;
+using Tensor = Grid<3>;
+using Tessar = Grid<4>;
 
 // This run's celerity (SIGNET_CELERITY), or 0 when nothing sets one.
 inline double celerity() {
@@ -6099,13 +6317,14 @@ template <> struct Reader<Series> {
         return s;
     }
 };
-template <> struct Reader<Tessar> {
-    static Tessar read(const std::string& n, const Record& r) {
-        if (r.shape != "ts" && r.shape != "tc") wrong(n, r, "a tessar");
-        const bool cx = r.shape == "tc";
-        Tessar t;
+template <size_t N> struct Reader<Grid<N>> {
+    static Grid<N> read(const std::string& n, const Record& r) {
+        const std::string tag = N == 4 ? "" : std::to_string(N);      // ts, tc: a tessar; ts2, tc3: a matrix, a tensor
+        if (r.shape != "ts" + tag && r.shape != "tc" + tag) wrong(n, r, N == 2 ? "a matrix" : N == 3 ? "a tensor" : "a tessar");
+        const bool cx = r.shape == "tc" + tag;
+        Grid<N> t;
         size_t i = 0, cells = 1;
-        for (int k = 0; k < 4; k++) {
+        for (size_t k = 0; k < N; k++) {
             t.names.push_back(unescape(r.tok.at(i++)));
             size_t m = std::strtoul(r.tok.at(i++).c_str(), nullptr, 10);
             std::vector<double> x;
@@ -6121,14 +6340,16 @@ template <> struct Reader<Tessar> {
         for (size_t q = 0; q < g; q++) {
             std::string id = unescape(r.tok.at(i++));
             size_t m = std::strtoul(r.tok.at(i++).c_str(), nullptr, 10);
-            std::vector<std::array<size_t, 4>> cs;
-            for (size_t j = 0; j < m; j++, i += 4)
-                cs.push_back({std::strtoul(r.tok.at(i).c_str(), nullptr, 10), std::strtoul(r.tok.at(i + 1).c_str(), nullptr, 10),
-                              std::strtoul(r.tok.at(i + 2).c_str(), nullptr, 10), std::strtoul(r.tok.at(i + 3).c_str(), nullptr, 10)});
+            std::vector<std::array<size_t, N>> cs;
+            for (size_t j = 0; j < m; j++) {
+                std::array<size_t, N> c{};
+                for (size_t k = 0; k < N; k++) c[k] = std::strtoul(r.tok.at(i++).c_str(), nullptr, 10);
+                cs.push_back(c);
+            }
             t.regs.emplace_back(id, cs);
         }
-        if (i + 6 <= r.tok.size()) {             // each axis' units, then the lattice and its parity
-            for (int k = 0; k < 4; k++) t.units[k] = unescape(r.tok[i++]);
+        if (i + N + 2 <= r.tok.size()) {         // each axis' units, then the lattice and its parity
+            for (size_t k = 0; k < N; k++) t.units[k] = unescape(r.tok[i++]);
             t.lattice.type = r.tok[i++];
             t.lattice.parity = std::atoi(r.tok[i++].c_str());
         }
@@ -6251,7 +6472,7 @@ using detail::bridge;
 
 // An input by name: in<double>("v"), in<long long>("n"), in<bool>, in<std::string>, in<std::complex<double>>,
 // in<signet::Quaternion>, in<std::vector<double>> (or int, std::string, complex, Quaternion), in<signet::Series>,
-// in<signet::ComplexSeries>, in<signet::QuaternionSeries>, in<signet::Tessar> (a real one)
+// in<signet::ComplexSeries>, in<signet::QuaternionSeries>, in<signet::Matrix>, in<signet::Tensor>, in<signet::Tessar>
 template <class T> T in(const std::string& name) { return detail::Reader<T>::read(name, detail::get(name)); }
 
 // Outputs. The type is optional ("float", "vector::float", ...); a float type turns whole numbers into floats.
@@ -6267,41 +6488,38 @@ inline void out(const std::string& name, Quaternion v, const std::string& type =
 inline void out(const std::string& name, const std::vector<Quaternion>& v, const std::string& type = "vector::quaternion") {
     detail::emit(name, detail::jquats(v), type);
 }
-// A tessar: NaN cells are written as null; a D4 tessar's occupied cells must have its parity
-inline void out(const std::string& name, const Tessar& t) {
+// A matrix, tensor or tessar: NaN cells are written as null; a D4 tessar's occupied cells must have its parity
+template <size_t N> void out(const std::string& name, const Grid<N>& t) {
     const auto e = t.extents();
-    const size_t n = e[0] * e[1] * e[2] * e[3];
-    const bool d4 = t.lattice.type == "D4";
-    if (t.names.size() != 4 || t.cells.size() != n || (t.is_complex() && t.imag.size() != n))
-        throw std::invalid_argument("output " + name + ": a tessar's cells must be shaped like its axes");
+    size_t n = 1;
+    for (size_t k = 0; k < N; k++) n *= e[k];
+    const bool d4 = N == 4 && t.lattice.type == "D4";
+    const std::string w = Grid<N>::word();
+    if (t.names.size() != N || t.coords.size() != N || t.cells.size() != n || (t.is_complex() && t.imag.size() != n))
+        throw std::invalid_argument("output " + name + ": a " + w + "'s cells must be shaped like its axes");
     if ((d4 ? (n + 1) / 2 : n) > 1000000)
-        throw std::invalid_argument("output " + name + ": a tessar holds at most 1,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
+        throw std::invalid_argument("output " + name + ": a " + w + " holds at most 1,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
+    for (size_t c = 0; d4 && c < n; c++) {
+        size_t sum = 0, q = c;
+        std::string at;
+        for (size_t k = N; k-- > 0; q /= e[k]) { sum += q % e[k]; at = std::to_string(q % e[k]) + (at.empty() ? "" : ", " + at); }
+        if (!std::isnan(t.cells[c]) && int(sum % 2) != t.lattice.parity)
+            throw std::invalid_argument("output " + name + ": this tessar is D4 (parity " + std::to_string(t.lattice.parity) +
+                                        ") but cell [" + at + "] is occupied");
+    }
     auto nested = [&](const std::vector<double>& v) {
-        std::string s = "[";
-        for (size_t i = 0; i < e[0]; i++) {
-            s += i ? ",[" : "[";
-            for (size_t j = 0; j < e[1]; j++) {
-                s += j ? ",[" : "[";
-                for (size_t k = 0; k < e[2]; k++) {
-                    s += k ? ",[" : "[";
-                    for (size_t l = 0; l < e[3]; l++) {
-                        size_t c = ((i * e[1] + j) * e[2] + k) * e[3] + l;
-                        if (d4 && !std::isnan(t.cells[c]) && int((i + j + k + l) % 2) != t.lattice.parity)
-                            throw std::invalid_argument("output " + name + ": this tessar is D4 (parity " + std::to_string(t.lattice.parity) +
-                                                        ") but cell [" + std::to_string(i) + ", " + std::to_string(j) + ", " +
-                                                        std::to_string(k) + ", " + std::to_string(l) + "] is occupied");
-                        s += (l ? "," : "") + detail::jnum(std::isnan(t.cells[c]) ? NAN : v[c]);
-                    }
-                    s += "]";
-                }
-                s += "]";
-            }
-            s += "]";
+        std::string s;
+        for (size_t c = 0; c < n; c++) {
+            size_t q = c, open = 0, close = 0;          // a bracket opens for each axis this cell starts, and closes for each it ends
+            for (size_t k = N; k-- > 0; q /= e[k]) { if (q % e[k] != 0) break; open++; }
+            q = c;
+            for (size_t k = N; k-- > 0; q /= e[k]) { if (q % e[k] != e[k] - 1) break; close++; }
+            s += (c ? "," : "") + std::string(open, '[') + detail::jnum(std::isnan(t.cells[c]) ? NAN : v[c]) + std::string(close, ']');
         }
-        return s + "]";
+        return n ? s : std::string(N, '[') + std::string(N, ']');
     };
     std::string js = "{\"axes\":[";
-    for (int k = 0; k < 4; k++) {
+    for (size_t k = 0; k < N; k++) {
         js += std::string(k ? "," : "") + "{\"name\":" + detail::jstr(t.names[k]) + ",\"coords\":" + detail::jlist(detail::map(t.coords[k], detail::jnum));
         if (!t.units[k].empty()) js += ",\"units\":" + detail::jstr(t.units[k]);
         js += "}";
@@ -6312,15 +6530,16 @@ inline void out(const std::string& name, const Tessar& t) {
         for (size_t g = 0; g < t.regs.size(); g++) {
             js += std::string(g ? "," : "") + "{\"id\":" + detail::jstr(t.regs[g].first) + ",\"cells\":[";
             for (size_t c = 0; c < t.regs[g].second.size(); c++) {
-                const auto& x = t.regs[g].second[c];
-                js += std::string(c ? "," : "") + "[" + std::to_string(x[0]) + "," + std::to_string(x[1]) + "," + std::to_string(x[2]) + "," + std::to_string(x[3]) + "]";
+                js += std::string(c ? "," : "") + "[";
+                for (size_t k = 0; k < N; k++) js += std::string(k ? "," : "") + std::to_string(t.regs[g].second[c][k]);
+                js += "]";
             }
             js += "]}";
         }
         js += "]";
     }
     if (d4) js += ",\"lattice\":{\"type\":\"D4\",\"parity\":" + std::to_string(t.lattice.parity) + "}";
-    detail::emit(name, js + "}", t.is_complex() ? "tessar::complex" : "tessar::float");
+    detail::emit(name, js + "}", w + (t.is_complex() ? "::complex" : "::float"));
 }
 inline void out(const std::string& name, const QuaternionSeries& s, const std::string& type = "") {
     detail::emit(name, "{\"domain\":" + detail::jstr(s.domain) + ",\"x\":" + detail::jlist(detail::map(s.x, detail::jnum)) +
@@ -9220,6 +9439,10 @@ _C_HELPER = r'''// signet.h:    SIGNALS FOR C MODULES (C11, standard library onl
 
 int nanosleep(const struct timespec *req, struct timespec *rem);     // POSIX, declared for -std=c11
 
+#ifndef SIGNET_API
+#define SIGNET_API static inline       // signet_asm.c defines it empty, so assembly can call these by name
+#endif
+
 typedef struct { double re, im; } signet_complex;     // No <complex.h>: its I macro would clash
 typedef struct { size_t n; double *v; } signet_doubles;
 typedef struct { size_t n; long long *v; } signet_ints;
@@ -9232,7 +9455,7 @@ typedef struct { size_t n; signet_quaternion *v; } signet_quaternions;
 typedef struct { const char *domain; size_t n; double *x; signet_quaternion *values; } signet_qseries;
 
 // Errors: one message, then exit code 2
-static inline void signet_fail(const char *fmt, ...) {
+SIGNET_API void signet_fail(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     fputs("signet: ", stderr);
@@ -9343,7 +9566,7 @@ static inline const char *signet__tok(const char *name, const signet__rec *r, si
 static inline double signet__num(const char *t) { return strtod(t, NULL); }   // "nan" reads as NaN
 
 /* This run's celerity (SIGNET_CELERITY), or 0 when nothing sets one. */
-static inline double signet_celerity(void) {
+SIGNET_API double signet_celerity(void) {
     const char *v = getenv("SIGNET_CELERITY");
     return v && *v ? strtod(v, NULL) : 0.0;
 }
@@ -9360,38 +9583,38 @@ static inline char *signet__unescape(const char *t) {
     return s;
 }
 
-static inline bool signet_has(const char *name) { return signet__find(name) != NULL; }
+SIGNET_API bool signet_has(const char *name) { return signet__find(name) != NULL; }
 
 // Inputs by type
-static inline double signet_get_double(const char *name) {
+SIGNET_API double signet_get_double(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "s", "a number");
     if (!strcmp(r->type, "bool") || !strcmp(r->type, "text")) signet_fail("input %s is %s, not a number", name, r->type);
     return signet__num(signet__tok(name, r, 0));
 }
 
-static inline long long signet_get_int(const char *name) {
+SIGNET_API long long signet_get_int(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "s", "an integer");
     if (strcmp(r->type, "int") && strcmp(r->type, "hex")) signet_fail("input %s is %s, not an integer", name, r->type);
     return strtoll(signet__tok(name, r, 0), NULL, 10);
 }
 
-static inline bool signet_get_bool(const char *name) {
+SIGNET_API bool signet_get_bool(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "s", "a bool");
     if (strcmp(r->type, "bool")) signet_fail("input %s is %s, not a bool", name, r->type);
     return strcmp(signet__tok(name, r, 0), "true") == 0;
 }
 
-static inline const char *signet_get_text(const char *name) {
+SIGNET_API const char *signet_get_text(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "s", "text");
     if (strcmp(r->type, "text")) signet_fail("input %s is %s, not text", name, r->type);
     return r->n ? signet__unescape(r->tok[0]) : "";
 }
 
-static inline signet_complex signet_get_complex(const char *name) {
+SIGNET_API signet_complex signet_get_complex(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "c", "a complex number");
     signet_complex z = {signet__num(signet__tok(name, r, 0)), signet__num(signet__tok(name, r, 1))};
@@ -9404,7 +9627,7 @@ static inline signet_quaternion signet__quat(const char *name, const signet__rec
     return q;
 }
 
-static inline signet_quaternion signet_get_quaternion(const char *name) {     // a real or complex number promotes
+SIGNET_API signet_quaternion signet_get_quaternion(const char *name) {     // a real or complex number promotes
     const signet__rec *r = signet__get(name);
     signet_quaternion q = {0, 0, 0, 0};
     if (!strcmp(r->shape, "s") && strcmp(r->type, "bool") && strcmp(r->type, "text")) {
@@ -9420,7 +9643,7 @@ static inline signet_quaternion signet_get_quaternion(const char *name) {     //
     return signet__quat(name, r, 0);
 }
 
-static inline signet_doubles signet_get_doubles(const char *name) {
+SIGNET_API signet_doubles signet_get_doubles(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "v", "a vector of numbers");
     if (!strcmp(r->type, "vector::text") || !strcmp(r->type, "vector::bool"))
@@ -9430,7 +9653,7 @@ static inline signet_doubles signet_get_doubles(const char *name) {
     return d;
 }
 
-static inline signet_ints signet_get_ints(const char *name) {
+SIGNET_API signet_ints signet_get_ints(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "v", "a vector of numbers");
     if (!strcmp(r->type, "vector::text") || !strcmp(r->type, "vector::bool"))
@@ -9440,7 +9663,7 @@ static inline signet_ints signet_get_ints(const char *name) {
     return d;
 }
 
-static inline signet_texts signet_get_texts(const char *name) {
+SIGNET_API signet_texts signet_get_texts(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "v", "a vector of text");
     if (strcmp(r->type, "vector::text")) signet_fail("input %s is %s, not a vector of text", name, r->type);
@@ -9449,7 +9672,7 @@ static inline signet_texts signet_get_texts(const char *name) {
     return d;
 }
 
-static inline signet_complexes signet_get_complexes(const char *name) {
+SIGNET_API signet_complexes signet_get_complexes(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "vc", "a vector of complex numbers");
     signet_complexes d = {r->n / 2, (signet_complex *)signet__alloc(r->n / 2 * sizeof(signet_complex))};
@@ -9460,7 +9683,7 @@ static inline signet_complexes signet_get_complexes(const char *name) {
     return d;
 }
 
-static inline signet_quaternions signet_get_quaternions(const char *name) {
+SIGNET_API signet_quaternions signet_get_quaternions(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "vq", "a vector of quaternions");
     signet_quaternions d = {r->n / 4, (signet_quaternion *)signet__alloc(r->n / 4 * sizeof(signet_quaternion))};
@@ -9468,7 +9691,7 @@ static inline signet_quaternions signet_get_quaternions(const char *name) {
     return d;
 }
 
-static inline signet_series signet_get_series(const char *name) {
+SIGNET_API signet_series signet_get_series(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "xs", "a real series");
     size_t k = strtoul(signet__tok(name, r, 1), NULL, 10);
@@ -9482,7 +9705,7 @@ static inline signet_series signet_get_series(const char *name) {
     return s;
 }
 
-static inline signet_qseries signet_get_qseries(const char *name) {
+SIGNET_API signet_qseries signet_get_qseries(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "xq", "a quaternion series");
     size_t k = strtoul(signet__tok(name, r, 1), NULL, 10);
@@ -9496,7 +9719,7 @@ static inline signet_qseries signet_get_qseries(const char *name) {
     return s;
 }
 
-static inline signet_cseries signet_get_cseries(const char *name) {
+SIGNET_API signet_cseries signet_get_cseries(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "xc", "a complex series");
     size_t k = strtoul(signet__tok(name, r, 1), NULL, 10);
@@ -9615,31 +9838,31 @@ static inline void signet__emit(const char *name, signet__buf *value, const char
 #define SIGNET__TYPE(type, dflt) ((type) && *(type) ? (type) : (dflt))
 
 // Outputs. The type is optional ("float", "vector::float", ...); a float type turns whole numbers into floats.
-static inline void signet_put_double(const char *name, double v, const char *type) {
+SIGNET_API void signet_put_double(const char *name, double v, const char *type) {
     signet__buf b = {0};
     signet__jnum(&b, v);
     signet__emit(name, &b, SIGNET__TYPE(type, "float"));
 }
 
-static inline void signet_put_int(const char *name, long long v, const char *type) {
+SIGNET_API void signet_put_int(const char *name, long long v, const char *type) {
     signet__buf b = {0};
     signet__jint(&b, v, type);
     signet__emit(name, &b, SIGNET__TYPE(type, "int"));
 }
 
-static inline void signet_put_bool(const char *name, bool v, const char *type) {
+SIGNET_API void signet_put_bool(const char *name, bool v, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, v ? "true" : "false");
     signet__emit(name, &b, SIGNET__TYPE(type, "bool"));
 }
 
-static inline void signet_put_text(const char *name, const char *v, const char *type) {
+SIGNET_API void signet_put_text(const char *name, const char *v, const char *type) {
     signet__buf b = {0};
     signet__jstr(&b, v);
     signet__emit(name, &b, SIGNET__TYPE(type, "text"));
 }
 
-static inline void signet_put_complex(const char *name, signet_complex v, const char *type) {
+SIGNET_API void signet_put_complex(const char *name, signet_complex v, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "{\"re\":");
     signet__jnum(&b, v.re);
@@ -9649,7 +9872,7 @@ static inline void signet_put_complex(const char *name, signet_complex v, const 
     signet__emit(name, &b, SIGNET__TYPE(type, "complex"));
 }
 
-static inline void signet_put_quaternion(const char *name, signet_quaternion v, const char *type) {
+SIGNET_API void signet_put_quaternion(const char *name, signet_quaternion v, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "{\"w\":");
     signet__jnum(&b, v.w);
@@ -9663,13 +9886,13 @@ static inline void signet_put_quaternion(const char *name, signet_quaternion v, 
     signet__emit(name, &b, SIGNET__TYPE(type, "quaternion"));
 }
 
-static inline void signet_put_quaternions(const char *name, const signet_quaternion *v, size_t n, const char *type) {
+SIGNET_API void signet_put_quaternions(const char *name, const signet_quaternion *v, size_t n, const char *type) {
     signet__buf b = {0};
     signet__jquats(&b, v, n);
     signet__emit(name, &b, SIGNET__TYPE(type, "vector::quaternion"));
 }
 
-static inline void signet_put_qseries(const char *name, signet_qseries s, const char *type) {
+SIGNET_API void signet_put_qseries(const char *name, signet_qseries s, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "{\"domain\":");
     signet__jstr(&b, s.domain);
@@ -9683,13 +9906,13 @@ static inline void signet_put_qseries(const char *name, signet_qseries s, const 
     signet__emit(name, &b, SIGNET__TYPE(type, t));
 }
 
-static inline void signet_put_doubles(const char *name, const double *v, size_t n, const char *type) {
+SIGNET_API void signet_put_doubles(const char *name, const double *v, size_t n, const char *type) {
     signet__buf b = {0};
     signet__jnums(&b, v, n);
     signet__emit(name, &b, SIGNET__TYPE(type, "vector::float"));
 }
 
-static inline void signet_put_ints(const char *name, const long long *v, size_t n, const char *type) {
+SIGNET_API void signet_put_ints(const char *name, const long long *v, size_t n, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "[");
     for (size_t i = 0; i < n; i++) {
@@ -9700,7 +9923,7 @@ static inline void signet_put_ints(const char *name, const long long *v, size_t 
     signet__emit(name, &b, SIGNET__TYPE(type, "vector::int"));
 }
 
-static inline void signet_put_texts(const char *name, const char *const *v, size_t n, const char *type) {
+SIGNET_API void signet_put_texts(const char *name, const char *const *v, size_t n, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "[");
     for (size_t i = 0; i < n; i++) {
@@ -9711,13 +9934,13 @@ static inline void signet_put_texts(const char *name, const char *const *v, size
     signet__emit(name, &b, SIGNET__TYPE(type, "vector::text"));
 }
 
-static inline void signet_put_complexes(const char *name, const signet_complex *v, size_t n, const char *type) {
+SIGNET_API void signet_put_complexes(const char *name, const signet_complex *v, size_t n, const char *type) {
     signet__buf b = {0};
     signet__jcomplexes(&b, v, n);
     signet__emit(name, &b, SIGNET__TYPE(type, "vector::complex"));
 }
 
-static inline void signet_put_series(const char *name, signet_series s, const char *type) {
+SIGNET_API void signet_put_series(const char *name, signet_series s, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "{\"domain\":");
     signet__jstr(&b, s.domain);
@@ -9731,7 +9954,7 @@ static inline void signet_put_series(const char *name, signet_series s, const ch
     signet__emit(name, &b, SIGNET__TYPE(type, t));
 }
 
-static inline void signet_put_cseries(const char *name, signet_cseries s, const char *type) {
+SIGNET_API void signet_put_cseries(const char *name, signet_cseries s, const char *type) {
     signet__buf b = {0};
     signet__puts(&b, "{\"domain\":");
     signet__jstr(&b, s.domain);
@@ -9768,11 +9991,11 @@ static inline signet_stream *signet__stream_open(const char *name, const char *d
     return s;
 }
 
-static inline signet_stream *signet_stream_open(const char *name, const char *domain, size_t window) {
+SIGNET_API signet_stream *signet_stream_open(const char *name, const char *domain, size_t window) {
     return signet__stream_open(name, domain, window, false);
 }
 
-static inline signet_stream *signet_cstream_open(const char *name, const char *domain, size_t window) {
+SIGNET_API signet_stream *signet_cstream_open(const char *name, const char *domain, size_t window) {
     return signet__stream_open(name, domain, window, true);
 }
 
@@ -9807,11 +10030,11 @@ static inline void signet__stream_write(signet_stream *s, double t, signet_compl
     signet__emit(s->name, &b, type);
 }
 
-static inline void signet_stream_write(signet_stream *s, double t, double v) {
+SIGNET_API void signet_stream_write(signet_stream *s, double t, double v) {
     signet_complex z = {v, 0.0};
     signet__stream_write(s, t, z);
 }
-static inline void signet_cstream_write(signet_stream *s, double t, signet_complex v) { signet__stream_write(s, t, v); }
+SIGNET_API void signet_cstream_write(signet_stream *s, double t, signet_complex v) { signet__stream_write(s, t, v); }
 
 // A stream's .sig, read without a JSON library: the window's x and values, count and ended
 typedef struct { size_t n; double *x, *v; long long count; bool ended; } signet__sread;
@@ -9889,7 +10112,7 @@ typedef struct {
     double *qt, *qv;
 } signet_stream_in;
 
-static inline signet_stream_in *signet_get_stream(const char *name) {
+SIGNET_API signet_stream_in *signet_get_stream(const char *name) {
     const signet__rec *r = signet__get(name);
     signet__need(name, r, "st", "a stream");
     signet_stream_in *s = (signet_stream_in *)signet__alloc(sizeof *s);
@@ -9905,7 +10128,7 @@ static inline int signet__by_t(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-static inline bool signet_stream_latest(const signet_stream_in *s, double *t, double *v) {
+SIGNET_API bool signet_stream_latest(const signet_stream_in *s, double *t, double *v) {
     bool any = false;
     for (size_t k = 0; k < s->npaths; k++) {
         signet__sread r = signet__read_stream(s->paths[k]);
@@ -9917,7 +10140,7 @@ static inline bool signet_stream_latest(const signet_stream_in *s, double *t, do
     return any;
 }
 
-static inline bool signet_stream_ended(const signet_stream_in *s) {
+SIGNET_API bool signet_stream_ended(const signet_stream_in *s) {
     for (size_t k = 0; k < s->npaths; k++) {
         signet__sread r = signet__read_stream(s->paths[k]);
         free(r.x);
@@ -9927,7 +10150,7 @@ static inline bool signet_stream_ended(const signet_stream_in *s) {
     return true;
 }
 
-static inline bool signet_stream_next(signet_stream_in *s, double *t, double *v) {
+SIGNET_API bool signet_stream_next(signet_stream_in *s, double *t, double *v) {
     while (s->qhead == s->qn) {
         bool done = true;
         size_t n = 0;
@@ -9973,6 +10196,53 @@ static inline bool signet_stream_next(signet_stream_in *s, double *t, double *v)
 }
 
 #endif
+'''
+
+# Assembly modules: GNU as syntax, run through the C preprocessor by the C compiler, linked with the C helper built
+# once as an object (signet_asm.c), so assembly calls signet_get_double, signet_put_double, ... by their C names.
+_ASM_HELPER = r'''// signet_asm.h:  SIGNALS FOR ASSEMBLY MODULES (GNU as, through the C preprocessor)
+// AUTHOR:         DANIEL DESAI
+// UPDATED:        2026-12-05
+// VERSION:        0.7.0
+//
+// A module ends in .s and says #include "signet_asm.h"; its port line starts with //. It calls the C helper's
+// functions (signet.h) by name: signet_get_double, signet_put_double, ... A vector comes back through a pointer:
+// signet_get_doubles_ptr(name, &n). #if defined(__x86_64__) / __aarch64__ keeps code for more than one processor.
+
+#ifndef SIGNET_ASM_H
+#define SIGNET_ASM_H
+#if defined(__APPLE__)
+#define SIGNET_SYM(name) _##name        // Mach-O names start with _
+#else
+#define SIGNET_SYM(name) name
+#endif
+#endif
+'''
+
+_ASM_SHIM = r'''// signet_asm.c:  THE C HELPER AS AN OBJECT, FOR ASSEMBLY MODULES
+// AUTHOR:         DANIEL DESAI
+// UPDATED:        2026-12-05
+// VERSION:        0.7.0
+//
+// signet.h with every signet_ function defined once, plus vectors through pointers (a struct coming back is
+// returned differently on each processor).
+
+#define SIGNET_API
+#include "signet.h"
+
+const double *signet_get_doubles_ptr(const char *name, size_t *n) { signet_doubles d = signet_get_doubles(name); *n = d.n; return d.v; }
+const long long *signet_get_ints_ptr(const char *name, size_t *n) { signet_ints d = signet_get_ints(name); *n = d.n; return d.v; }
+const signet_complex *signet_get_complexes_ptr(const char *name, size_t *n) {
+    signet_complexes d = signet_get_complexes(name);
+    *n = d.n;
+    return d.v;
+}
+const double *signet_get_series_ptr(const char *name, size_t *n, const double **x) {      // the values; x gets the axis
+    signet_series s = signet_get_series(name);
+    *n = s.n;
+    *x = s.x;
+    return s.values;
+}
 '''
 
 _A68_HELPER = r'''# signet.a68:  SIGNALS FOR ALGOL 68 MODULES (Algol 68 Genie, a68g 3) #
@@ -10790,6 +11060,7 @@ put name v ty = do
 _HELPER_FILES = lambda: {os.path.join("signet", "__init__.py"): _PY_HELPER, "Signet.jl": _JL_HELPER, "signet.hpp": _CPP_HELPER,
                          "signet.rs": _RS_HELPER, "signet.ads": _ADS_HELPER, "signet.adb": _ADB_HELPER, "signet.f90": _F90_HELPER,
                          "signet.sh": _SH_HELPER, "signet.h": _C_HELPER, "signet.a68": _A68_HELPER, "Signet.hs": _HS_HELPER,
+                         "signet_asm.h": _ASM_HELPER, "signet_asm.c": _ASM_SHIM,
                          os.path.join("julia", "Signet", "Project.toml"): _JL_PROJECT,
                          os.path.join("julia", "Signet", "src", "Signet.jl"): _JL_HELPER}
 _HELPER_DIR = None
@@ -10849,10 +11120,10 @@ def export_helpers(dest: str) -> list:
 # Modules written in compiled languages: Signet builds <module>.cpp, .rs, .adb, .f90 or .hs itself, with the
 # helper above on the compiler's search path, and keeps the binary in the cache until the source changes.
 SOURCE_TYPES = {".c": "c", ".cpp": "cpp", ".cc": "cpp", ".rs": "rust", ".adb": "ada",
-                ".f90": "fortran", ".f95": "fortran", ".f03": "fortran", ".f08": "fortran", ".hs": "haskell"}
+                ".f90": "fortran", ".f95": "fortran", ".f03": "fortran", ".f08": "fortran", ".hs": "haskell", ".s": "asm"}
 SIGNET_TYPES = (".signet", ".sg")      # a module written in Signet
 _COMPILERS = {"c": ("gcc", "cc", "clang"), "cpp": ("g++", "c++", "clang++"), "rust": ("rustc",), "ada": ("gnatmake",), "fortran": ("gfortran",),
-              "haskell": ("ghc",)}
+              "haskell": ("ghc",), "asm": ("gcc", "cc", "clang")}
 _BUILD_TIMEOUT = 600          # seconds for one compile
 _EXE = ".exe" if os.name == "nt" else ""
 _NEIGHBOURS = (".h", ".hpp", ".hh", ".ads", ".adb", ".rs", ".inc") + tuple(SOURCE_TYPES)
@@ -10901,7 +11172,8 @@ def _build(cmd: list, cwd: str, what: str) -> None:
 
 
 def _support_lib(lang: str, cc: str, helpers: str) -> str:
-    """The helper compiled once for Rust (an rlib) or Fortran (a module and object); returns its folder."""
+    """The helper compiled once for Rust (an rlib), Fortran (a module and object) or assembly (signet.h as an object);
+    returns its folder."""
     tag = hashlib.sha256((os.path.basename(helpers) + _tool_id(cc)).encode()).hexdigest()[:12]
     d = os.path.join(_cache_base(), f"lib-{lang}-{tag}")
     done = os.path.join(d, "libsignet.rlib" if lang == "rust" else "signet.o")
@@ -10913,6 +11185,9 @@ def _support_lib(lang: str, cc: str, helpers: str) -> str:
         if lang == "rust":
             _build([cc, "--edition", "2021", "-O", "--crate-type", "rlib", "--crate-name", "signet",
                     os.path.join(helpers, "signet.rs"), "-o", os.path.join(tmp, "libsignet.rlib")], tmp, "building the Rust helper")
+        elif lang == "asm":
+            _build([cc, "-O2", "-std=c11", "-c", "-I", helpers, os.path.join(helpers, "signet_asm.c"), "-o", os.path.join(tmp, "signet.o")],
+                   tmp, "building the C helper for assembly")
         else:
             _build([cc, "-O2", "-c", "-J", tmp, os.path.join(helpers, "signet.f90"), "-o", os.path.join(tmp, "signet.o")],
                    tmp, "building the Fortran helper")
@@ -10925,7 +11200,7 @@ def _support_lib(lang: str, cc: str, helpers: str) -> str:
     return d
 
 
-_PORTABLE = {"c": ["-static-libgcc"], "cpp": ["-static-libstdc++", "-static-libgcc"],
+_PORTABLE = {"c": ["-static-libgcc"], "asm": ["-static-libgcc"], "cpp": ["-static-libstdc++", "-static-libgcc"],
              "fortran": ["-static-libgfortran", "-static-libquadmath", "-static-libgcc"], "ada": ["-bargs", "-static", "-largs", "-static-libgcc"]}
 
 
@@ -10965,7 +11240,7 @@ def build_module(path: str, log=None, portable=False) -> list:
     os.makedirs(os.path.join(base, "bin"), exist_ok=True)
     if log:
         log(f"building {name}")
-    lib = _support_lib(lang, cc, helpers) if lang in ("rust", "fortran") else ""
+    lib = _support_lib(lang, cc, helpers) if lang in ("rust", "fortran", "asm") else ""
     tmp = tempfile.mkdtemp(dir=base, prefix="build-")
     try:
         exe = os.path.join(tmp, "module" + _EXE)
@@ -10973,6 +11248,9 @@ def build_module(path: str, log=None, portable=False) -> list:
             cmd = [cc, "-O2", "-std=c11", "-I", helpers, "-I", srcdir, path, "-o", exe, "-lm"]
         elif lang == "cpp":
             cmd = [cc, "-O2", "-std=c++23", "-I", helpers, "-I", srcdir, path, "-o", exe]
+        elif lang == "asm":                # .s through the preprocessor; -x none: the helper object is an object
+            cmd = [cc, "-x", "assembler-with-cpp", "-I", helpers, "-I", srcdir, path, "-x", "none",
+                   os.path.join(lib, "signet.o"), "-o", exe, "-lm"]
         elif lang == "rust":
             crate = re.sub(r"\W", "_", stem)
             cmd = [cc, "--edition", "2021", "-O", "--crate-name", crate if not crate[:1].isdigit() else "m_" + crate,
@@ -11018,7 +11296,13 @@ def _interpreter(interp: str):
 
 
 _LANGS = (("Python", ".py"), ("Julia", ".jl"), ("C", "c"), ("C++", "cpp"), ("Rust", "rust"), ("Ada", "ada"),
-          ("Fortran", "fortran"), ("Haskell", "haskell"), ("ALGOL 68", ".a68"))
+          ("Fortran", "fortran"), ("Haskell", "haskell"), ("ALGOL 68", ".a68"), ("Assembly", "asm"))
+
+
+def _arch() -> str:
+    """This machine's processor, as an assembly module is written for it: x86-64 or aarch64."""
+    m = platform.machine().lower()
+    return {"amd64": "x86-64", "x86_64": "x86-64", "arm64": "aarch64"}.get(m, m)
 
 
 def toolchains() -> list:
@@ -11036,7 +11320,7 @@ def toolchains() -> list:
                 ver = m.group() if m else ""
             except (OSError, subprocess.SubprocessError):
                 pass
-        out.append((lang, path or "", ver))
+        out.append((f"{lang} ({_arch()})" if key == "asm" else lang, path or "", ver))
     return out
 
 
@@ -11126,6 +11410,62 @@ def read_ports(text: str):
                     sv = _SV(float(sv.value), "float", sv.source)
                 ports["default"][name] = {"value": sv.value, "type": sv.type or infer_type(sv.value), "source": sv.source}
     return ports
+
+
+SYSTEM_FORMAT = "0.0.1"
+SYSTEM_FILES = (".sgx", ".sfx", ".skx")     # one format, named for who wrote it: Signet, Starfire, Skeira
+
+
+def _module_files(module: str, folder: str) -> list:
+    """The files in folder that a module name runs, as FolderHost looks for them."""
+    return [n for n in sorted(os.listdir(folder)) if n != "signet.py" and os.path.isfile(os.path.join(folder, n))
+            and n in (module + e for e in (*_INTERPRETERS, *SOURCE_TYPES, *SIGNET_TYPES))]
+
+
+def write_system(code: str, wiring: str = "", folder: str = ".") -> dict:
+    """A System file's content, without running anything: the wiring code, each module it connects to or runs
+    (its file, SHA-256 and declared ports; file null if none is here), its connect()s and its timing. Signet writes it
+    as .sgx, Starfire as .sfx and Skeira as .skx; all three are this format. Raises ValueError like parse_signals."""
+    prog = parse_signals(code)
+    conns = connections(code, points=True)
+    names = {c["module"] for c in conns if c["module"]} | \
+        {nd[2] for nd in _walk(prog) if nd[0] == "run" and isinstance(nd[2], str) and not nd[2].isdigit()}
+    mods, ports = {}, {}
+    for m in sorted(names):
+        hits = _module_files(m, folder)
+        if len(hits) != 1:
+            mods[m] = {"file": None}
+            continue
+        path = os.path.join(folder, hits[0])
+        ports[m] = FolderHost._file_ports(path)
+        mods[m] = {"file": hits[0], "sha256": _file_hash(path)[len("sha256:"):], "ports": _denan(ports[m])}
+    return {"format": SYSTEM_FORMAT, "writer": f"signet {VERSION}", "api": API, "ast": AST,
+            "wiring": {"file": wiring, "code": code}, "modules": mods, "connections": conns,
+            "timing": timing(prog, lambda m: ports.get(m))}
+
+
+def read_system(path: str, folder: str = ".") -> dict:
+    """A System file (.sgx, .sfx or .skx), checked: its format, and each module file in folder against the SHA-256
+    it was written with. Raises ValueError saying what doesn't match."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            obj = json.load(f)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError(f"{path} can't be read as a System file")
+    if not isinstance(obj, dict) or not isinstance(obj.get("wiring"), dict) or not isinstance(obj["wiring"].get("code"), str):
+        raise ValueError(f"{path} isn't a System file: it has no wiring code")
+    if obj.get("format") != SYSTEM_FORMAT:
+        raise ValueError(f"{path} is System file format {obj.get('format')!r}; this Signet reads {SYSTEM_FORMAT}")
+    for m, e in (obj.get("modules") or {}).items():
+        f = isinstance(e, dict) and e.get("file")
+        if not f:
+            continue
+        where = os.path.join(folder, f)
+        if not os.path.isfile(where):
+            raise ValueError(f"{path}: module {m} needs {f}, which isn't here")
+        if _file_hash(where)[len("sha256:"):] != e.get("sha256"):
+            raise ValueError(f"{path}: {f} has changed since this System file was written")
+    return obj
 
 
 def timing(code, ports=lambda m: None) -> dict:
@@ -11443,6 +11783,8 @@ class FolderHost:
 
     def resolve(self, text):
         if ":" in text:
+            if text.endswith(":status.sig"):
+                raise LookupError(f"{_bang(text)} is a test point's status: run this in Starfire")
             raise LookupError(f"{text}: points need Starfire; outside it, name the signal alone")
         if not text.endswith(".sig"):
             if os.path.isfile(text):
@@ -11823,6 +12165,7 @@ def main(argv=None) -> int:
     ap.add_argument("--export-helpers", metavar="DIR", help="write the module helpers (Python, Julia, shell, C, C++, Rust, Ada, Fortran, ALGOL 68, Haskell) into DIR and stop")
     ap.add_argument("--connections", action="store_true", help="print the file's connect()s as JSON, without running it, and stop")
     ap.add_argument("--graph", action="store_true", help="print the system as a Graphviz graph, without running it, and stop")
+    ap.add_argument("--sgx", action="store_true", help="write the System file FILE.sgx (the wiring, its modules' fingerprints and ports, connections, timing), without running it, and stop")
     ap.add_argument("-q", "--quiet", action="store_true", help="start the REPL without its banner")
     ap.add_argument("--toolchains", action="store_true", help="list the module languages this machine can run or build, and stop")
     ap.add_argument("--version", action="version", version=f"signet {VERSION} ({UPDATED})")
@@ -11832,7 +12175,7 @@ def main(argv=None) -> int:
             f.reconfigure(encoding="utf-8")
     if a.toolchains:
         for lang, path, ver in toolchains():
-            print(f"{lang:<9} {ver or ('?' if path else '-'):<10} {path or 'not found'}")
+            print(f"{lang:<17} {ver or ('?' if path else '-'):<10} {path or 'not found'}")
         return 0
     if a.export_helpers:
         for p in export_helpers(a.export_helpers):
@@ -11855,15 +12198,32 @@ def main(argv=None) -> int:
             return 1
         params[name.strip()] = value
     if not a.file:
-        if a.check or a.connections or a.graph:
+        if a.check or a.connections or a.graph or a.sgx:
             ap.error("give a .signet or .sg file")
         return repl(params, quiet=a.quiet)
     try:
-        with open(a.file, encoding="utf-8") as f:
-            code = f.read()
+        if a.file.lower().endswith(SYSTEM_FILES):        # a System file runs (or checks, graphs) the wiring it holds
+            code = read_system(a.file)["wiring"]["code"]
+        else:
+            with open(a.file, encoding="utf-8") as f:
+                code = f.read()
     except OSError as e:
         print(f"can't read {a.file}: {e.strerror}", file=sys.stderr)
         return 1
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if a.sgx:
+        out = os.path.splitext(a.file)[0] + ".sgx"
+        try:
+            js = json.dumps(write_system(code, os.path.basename(a.file)), ensure_ascii=False, indent=1)
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(js + "\n")
+        except (ValueError, OSError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        print(out)
+        return 0
     if a.connections or a.graph:     # For tools such as visualizer.py, which can't import a binary; or Graphviz
         try:
             c = connections(code, points=True)
@@ -11880,7 +12240,7 @@ def main(argv=None) -> int:
         if wiring:
             raise ValueError("\n".join(wiring))
         if a.check:
-            for w in celerity_warnings(tree, host.module_ports):
+            for w in affix_warnings(code) + celerity_warnings(tree, host.module_ports):
                 print("signet: " + w, file=sys.stderr)
             print(f"{a.file}: ok")
             return 0
@@ -11906,9 +12266,9 @@ _HELPER_MODULE = None
 
 def __getattr__(name):
     # A module in the same folder as signet.py imports this file rather than the helper package,
-    # so `from signet import signals` (and Series, Tessar, Bus, Quaternion, celerity) is answered with the same helper.
+    # so `from signet import signals` (and Series, Matrix, Tensor, Tessar, Bus, Quaternion, celerity) is answered with the same helper.
     global _HELPER_MODULE
-    if name in ("signals", "Series", "Tessar", "Bus", "Stream", "Quaternion", "celerity"):
+    if name in ("signals", "Series", "Matrix", "Tensor", "Tessar", "Bus", "Stream", "Quaternion", "celerity"):
         if _HELPER_MODULE is None:
             import types
             _HELPER_MODULE = types.ModuleType("signet_helper")
