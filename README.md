@@ -128,7 +128,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 
 Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `matrix::<float|complex>`, `tensor::<float|complex>`, `tessar::<float|complex>`, `bus`, or a file extension such as `csv`.
 
-Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex`, ablative `ab` or adessive `ad`. The Finnish-style endings `.sta`, `.lta` and `.lle` still run but are deprecated (26.b.0.1.9.7): Signet warns and names the prefix to write instead.
+Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex`, ablative `ab` or allative `ad`. The Finnish-style endings `.sta`, `.lta` and `.lle` still run but are deprecated (26.b.0.1.9.7): Signet warns and names the prefix to write instead.
 
 Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`; `melt(series)` writes a series as an ended stream.
 
