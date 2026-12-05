@@ -35,6 +35,7 @@
 <li class="l2"><a href="#command-line">Command line</a></li>
 <li class="l3"><a href="#lineage">Lineage</a></li>
 <li class="l3"><a href="#the-repl">The REPL</a></li>
+<li class="l2"><a href="#commands">Commands</a></li>
 <li class="l2"><a href="#visualizing-a-system">Visualizing a system</a></li>
 <li class="l2"><a href="#starfire">Starfire</a></li>
 <li class="l2"><a href="#license">License</a></li>
@@ -813,6 +814,634 @@ line 3: v = [1, 2, 3]
 </code></pre>
 <p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.7 (2026-12-04) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
+<h2 id="commands">Commands</h2>
+<h3 id="commands-statements">Statements</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>break</code></td>
+<td>Stops the code here, with exit code 2</td>
+</tr>
+<tr>
+<td><code>celerity(hz), celerity(module, hz)</code></td>
+<td>Sets the System&#x27;s celerity, or one module&#x27;s</td>
+</tr>
+<tr>
+<td><code>comment … end comment</code></td>
+<td>A block the code skips: notes, or a module&#x27;s port lines</td>
+</tr>
+<tr>
+<td><code>connect(source, input)</code></td>
+<td>Gives a module&#x27;s input a value or a Signal</td>
+</tr>
+<tr>
+<td><code>delay(s)</code></td>
+<td>Waits s seconds</td>
+</tr>
+<tr>
+<td><code>echo(a, …)</code></td>
+<td>Prints each value beside what produced it</td>
+</tr>
+<tr>
+<td><code>escape(point), escape(point, s)</code></td>
+<td>Ends the sequence when a point&#x27;s run completes; stops if it fails, or after s seconds</td>
+</tr>
+<tr>
+<td><code>finish</code></td>
+<td>Ends the sequence here, finished</td>
+</tr>
+<tr>
+<td><code>for k = a:b … next k</code></td>
+<td>A loop; a:step:b also works. At most 100,000 passes</td>
+</tr>
+<tr>
+<td><code>function f(x) … end function, f(x) = …</code></td>
+<td>A function of its arguments, with no side effects</td>
+</tr>
+<tr>
+<td><code>if c then … elseif c then … else … end if</code></td>
+<td>Runs one branch</td>
+</tr>
+<tr>
+<td><code>index(1)</code></td>
+<td>Counts indices from 1 instead of 0</td>
+</tr>
+<tr>
+<td><code>let name = value, let type:: name = value</code></td>
+<td>Declares a variable, with an optional type</td>
+</tr>
+<tr>
+<td><code>lineage(s!)</code></td>
+<td>Prints the chain of modules and inputs that made a Signal</td>
+</tr>
+<tr>
+<td><code>output(name, value)</code></td>
+<td>Writes an output of a module written in Signet</td>
+</tr>
+<tr>
+<td><code>return v</code></td>
+<td>Leaves a function or subprocess, giving v</td>
+</tr>
+<tr>
+<td><code>route(v, exit, [a, b]), route(s!, merge, [t!, u!])</code></td>
+<td>Sends one value to several inputs; appends Signals</td>
+</tr>
+<tr>
+<td><code>run(module), run(point)</code></td>
+<td>Runs a module, or a Starfire test point</td>
+</tr>
+<tr>
+<td><code>subprocess p(x) … end subprocess</code></td>
+<td>A named block that can connect and run modules</td>
+</tr>
+<tr>
+<td><code>sync(s!)</code></td>
+<td>Warps a Signal&#x27;s axis to the celerity of the module it goes to next</td>
+</tr>
+<tr>
+<td><code>when c within s by s … end when</code></td>
+<td>Waits until c holds, with optional deadlines</td>
+</tr>
+<tr>
+<td><code>where NAME = value</code></td>
+<td>Declares a constant</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-values-and-markers">Values and markers</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>module.port!</code></td>
+<td>A Signal: a module&#x27;s stamped output</td>
+</tr>
+<tr>
+<td><code>$name</code></td>
+<td>A parameter, given with --param name=value</td>
+</tr>
+<tr>
+<td><code>ab value</code></td>
+<td>Marks a source as a parameter, file or written value (ablative, from)</td>
+</tr>
+<tr>
+<td><code>ad module.input</code></td>
+<td>Marks a module input (allative, toward)</td>
+</tr>
+<tr>
+<td><code>autorun</code></td>
+<td>Whether Starfire&#x27;s AUTORUN is on</td>
+</tr>
+<tr>
+<td><code>column(file, name)</code></td>
+<td>A CSV file&#x27;s column, as a series</td>
+</tr>
+<tr>
+<td><code>complete(p), failed(p), broken(p), running(p)</code></td>
+<td>Whether a point&#x27;s run is in that state</td>
+</tr>
+<tr>
+<td><code>ex s!</code></td>
+<td>Marks a source as a Signal (elative, out of)</td>
+</tr>
+<tr>
+<td><code>v[last], v[last - 1]</code></td>
+<td>The last index</td>
+</tr>
+<tr>
+<td><code>point:$name</code></td>
+<td>Another test point&#x27;s parameter</td>
+</tr>
+<tr>
+<td><code>point:status!</code></td>
+<td>A test point&#x27;s status, such as &#x27;PASS&#x27;, as a Signal</td>
+</tr>
+<tr>
+<td><code>true, false</code></td>
+<td>The Boolean values</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-literals">Literals</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&#x27;text&#x27;</code></td>
+<td>Text</td>
+</tr>
+<tr>
+<td><code>(w, x, y, z)</code></td>
+<td>A quaternion</td>
+</tr>
+<tr>
+<td><code>[a, b], [a, b; c, d]</code></td>
+<td>A vector; a 2-D array, row by row</td>
+</tr>
+<tr>
+<td><code>{lo, hi}</code></td>
+<td>A range</td>
+</tr>
+<tr>
+<td><code>1 + 2i</code></td>
+<td>A complex number (im also works)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-operators">Operators</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&amp; | ~ &lt;&lt; &gt;&gt;</code></td>
+<td>And, or, not and shifts, on bits</td>
+</tr>
+<tr>
+<td><code>x ** p, x \\ n</code></td>
+<td>Power; nth root</td>
+</tr>
+<tr>
+<td><code>+ - * /</code></td>
+<td>Arithmetic; * of two matrices is their product</td>
+</tr>
+<tr>
+<td><code>.+ .- .* ./</code></td>
+<td>Value by value, on vectors</td>
+</tr>
+<tr>
+<td><code>== /= &lt; &lt;= &gt; &gt;=</code></td>
+<td>Comparisons</td>
+</tr>
+<tr>
+<td><code>|z|, &gt;z&lt;, z‾</code></td>
+<td>Absolute value, argument, conjugate</td>
+</tr>
+<tr>
+<td><code>a and b, a or b, not a</code></td>
+<td>Boolean logic</td>
+</tr>
+<tr>
+<td><code>a befits b</code></td>
+<td>Whether a fits b&#x27;s type</td>
+</tr>
+<tr>
+<td><code>x belongs r</code></td>
+<td>Whether x lies in a range, or is in a vector</td>
+</tr>
+<tr>
+<td><code>demultiplex(bus.field!)</code></td>
+<td>One field of a bus</td>
+</tr>
+<tr>
+<td><code>multiplex(a!, b!)</code></td>
+<td>Bundles Signals into a bus</td>
+</tr>
+<tr>
+<td><code>a xor b</code></td>
+<td>Exclusive or, of Booleans or bits</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-math">Math</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>abs(x)</code></td>
+<td>Absolute value</td>
+</tr>
+<tr>
+<td><code>arg(z)</code></td>
+<td>A complex number&#x27;s argument</td>
+</tr>
+<tr>
+<td><code>conj(z)</code></td>
+<td>Complex conjugate</td>
+</tr>
+<tr>
+<td><code>sin, cos, tan, asin, acos, atan</code></td>
+<td>Trigonometry, in radians</td>
+</tr>
+<tr>
+<td><code>Re(z), Im(z)</code></td>
+<td>Real and imaginary parts</td>
+</tr>
+<tr>
+<td><code>power(x, p)</code></td>
+<td>x to the power p</td>
+</tr>
+<tr>
+<td><code>root(x, n)</code></td>
+<td>nth root</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-vectors">Vectors</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>argmax(v), argmin(v)</code></td>
+<td>Index of the largest, smallest value</td>
+</tr>
+<tr>
+<td><code>cross(a, b)</code></td>
+<td>Cross product of two 3-vectors</td>
+</tr>
+<tr>
+<td><code>dot(a, b)</code></td>
+<td>Dot product</td>
+</tr>
+<tr>
+<td><code>length(v)</code></td>
+<td>How many values</td>
+</tr>
+<tr>
+<td><code>max(v), min(v)</code></td>
+<td>Largest, smallest value</td>
+</tr>
+<tr>
+<td><code>mean(v), std(v), rms(v)</code></td>
+<td>Mean, standard deviation, root mean square</td>
+</tr>
+<tr>
+<td><code>norm(v)</code></td>
+<td>Euclidean length</td>
+</tr>
+<tr>
+<td><code>size(v)</code></td>
+<td>Each dimension&#x27;s length</td>
+</tr>
+<tr>
+<td><code>sort(v)</code></td>
+<td>Values in ascending order</td>
+</tr>
+<tr>
+<td><code>sum(v), product(v)</code></td>
+<td>Sum, product of the values</td>
+</tr>
+<tr>
+<td><code>transpose(m)</code></td>
+<td>Rows as columns</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-signal-shaping">Signal shaping</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>excess(x, {lo, hi})</code></td>
+<td>How far x lies outside a range; 0 inside</td>
+</tr>
+<tr>
+<td><code>hamming(b)</code></td>
+<td>How many bits are 1</td>
+</tr>
+<tr>
+<td><code>map(f, v)</code></td>
+<td>f applied to every value</td>
+</tr>
+<tr>
+<td><code>quantize(x, step)</code></td>
+<td>x rounded to a multiple of step</td>
+</tr>
+<tr>
+<td><code>saturate(x, {lo, hi})</code></td>
+<td>x held inside a range</td>
+</tr>
+<tr>
+<td><code>unity</code></td>
+<td>The function that changes nothing, for map and warp</td>
+</tr>
+<tr>
+<td><code>warp(fx, fy, s)</code></td>
+<td>A series with fx applied to its axis and fy to its values</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-streams">Streams</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>freeze(s)</code></td>
+<td>A stream&#x27;s window now, as a series</td>
+</tr>
+<tr>
+<td><code>melt(series)</code></td>
+<td>Writes a series as an ended stream</td>
+</tr>
+<tr>
+<td><code>sample(s), $sample(s), @sample(s)</code></td>
+<td>A stream&#x27;s latest [t, value]; its value; its t</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-quaternions">Quaternions</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ang2quat(Z, Y, X)</code></td>
+<td>The rotation by Z, Y and X in turn, in radians, as a unit quaternion</td>
+</tr>
+<tr>
+<td><code>quat2ang(q)</code></td>
+<td>[Z, Y, X] back from a quaternion</td>
+</tr>
+<tr>
+<td><code>versor(q)</code></td>
+<td>q scaled to length 1</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-matrices-tensors-and-tessars">Matrices, tensors and tessars</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mat2series(m, axis), mat2series(m, axis, at)</code></td>
+<td>A series out of a matrix: the strongest cells, or the line through at</td>
+</tr>
+<tr>
+<td><code>peak(t, axis)</code></td>
+<td>The strongest cell&#x27;s coordinate on an axis</td>
+</tr>
+<tr>
+<td><code>region(t, id)</code></td>
+<td>Only one region&#x27;s cells</td>
+</tr>
+<tr>
+<td><code>regions(t)</code></td>
+<td>The regions&#x27; IDs</td>
+</tr>
+<tr>
+<td><code>series2mat(a, b)</code></td>
+<td>A matrix from two series</td>
+</tr>
+<tr>
+<td><code>series2tens(a, b, c)</code></td>
+<td>A tensor from three series</td>
+</tr>
+<tr>
+<td><code>series2tess(a, b, c, d)</code></td>
+<td>A tessar from four series</td>
+</tr>
+<tr>
+<td><code>signature(t)</code></td>
+<td>The occupied cells, cropped to their bounding box</td>
+</tr>
+<tr>
+<td><code>support(t), support(t, axis)</code></td>
+<td>How far the occupied cells reach, on every axis or one</td>
+</tr>
+<tr>
+<td><code>tens2series(t, axis), tens2series(t, axis, at)</code></td>
+<td>A series out of a tensor</td>
+</tr>
+<tr>
+<td><code>tess2series(t, axis), tess2series(t, axis, at)</code></td>
+<td>A series out of a tessar</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-text-numbers-and-input">Text, numbers and input</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>base(x, from, to)</code></td>
+<td>An integer&#x27;s digits, from one base to another (2 to 36)</td>
+</tr>
+<tr>
+<td><code>listen(type::, &#x27;prompt&#x27;)</code></td>
+<td>Asks for a value on the terminal</td>
+</tr>
+<tr>
+<td><code>num2text(x)</code></td>
+<td>A number as text</td>
+</tr>
+<tr>
+<td><code>text2num(t)</code></td>
+<td>Text read as a number</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-types">Types</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bits::n</code></td>
+<td>A field of n bits, 1 to 64</td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td>true or false</td>
+</tr>
+<tr>
+<td><code>bus</code></td>
+<td>A bundle of Signals</td>
+</tr>
+<tr>
+<td><code>complex</code></td>
+<td>A complex number</td>
+</tr>
+<tr>
+<td><code>float</code></td>
+<td>A floating-point number</td>
+</tr>
+<tr>
+<td><code>hex</code></td>
+<td>An unsigned 32-bit integer, shown in base 16</td>
+</tr>
+<tr>
+<td><code>hypercomplex</code></td>
+<td>A real, complex or quaternion number</td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td>An integer</td>
+</tr>
+<tr>
+<td><code>matrix::float, matrix::complex</code></td>
+<td>A 2-D array with named axes</td>
+</tr>
+<tr>
+<td><code>num</code></td>
+<td>A real or complex number</td>
+</tr>
+<tr>
+<td><code>quaternion</code></td>
+<td>w + xi + yj + zk</td>
+</tr>
+<tr>
+<td><code>range</code></td>
+<td>{lo, hi}</td>
+</tr>
+<tr>
+<td><code>real</code></td>
+<td>An int or a float</td>
+</tr>
+<tr>
+<td><code>series::domain::float</code></td>
+<td>Values against an axis; also complex and quaternion</td>
+</tr>
+<tr>
+<td><code>stream::domain::float</code></td>
+<td>Samples that arrive while their source runs</td>
+</tr>
+<tr>
+<td><code>tensor::float, tensor::complex</code></td>
+<td>A 3-D array with named axes</td>
+</tr>
+<tr>
+<td><code>tessar::float, tessar::complex</code></td>
+<td>A 4-D array with named axes</td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td>Text</td>
+</tr>
+<tr>
+<td><code>tuple</code></td>
+<td>Values of mixed types</td>
+</tr>
+<tr>
+<td><code>vector::type</code></td>
+<td>A list of values of one type</td>
+</tr>
+</tbody>
+</table>
+<h3 id="commands-port-lines">Port lines</h3>
+<table class="commands">
+<thead>
+<tr>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>celerity hz</code></td>
+<td>The module&#x27;s own celerity</td>
+</tr>
+<tr>
+<td><code>in type::name, in type::name = value</code></td>
+<td>An input; with a value, optional</td>
+</tr>
+<tr>
+<td><code>out type::name</code></td>
+<td>An output</td>
+</tr>
+<tr>
+<td><code>window n</code></td>
+<td>The most samples in a vector, series or stream input</td>
+</tr>
+</tbody>
+</table>
 <h2 id="visualizing-a-system">Visualizing a system</h2>
 <p>In the system's working folder:</p>
 <pre><code class="language-sh">signet wiring.sg --graph | dot -Tsvg -o system.svg

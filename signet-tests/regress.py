@@ -907,6 +907,17 @@ json.dump(dict(sgx, format='9.9.9'), open(d + '/v.sgx', 'w'))
 rc, o, e = sh(d, 'python3 signet.py v.sgx')
 check('0.1.9.7 a System file of another format is refused', rc != 0 and "v.sgx is System file format '9.9.9'; this Signet reads 0.0.1" in o + e, o + e)
 
+# ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
+rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')
+unbuilt = {'while', 'per', 'interchange', 'fixed', 'units'}          # reserved for a future version
+words = set(o.split()) - unbuilt
+for doc, start, end in (('README.md', '## Commands', '## Visualizing a system'),
+                        ('documentation/index.html', 'id="commands"', 'id="visualizing-a-system"')):
+    text = open(os.path.join(REL, doc), encoding='utf-8').read()
+    sec = text[text.find(start):text.find(end)] if start in text else ''
+    missing = sorted(w for w in words if not re.search(r'(?<![A-Za-z0-9_])' + re.escape(w) + r'(?![A-Za-z0-9_])', sec))
+    check(f'docs: {doc} Commands lists every built word', rc == 0 and len(words) > 100 and not missing, 'missing: ' + ', '.join(missing) + e)
+
 ok = sum(1 for r in results if r[1]); bad = [r for r in results if r[1] is False]; skip = [r for r in results if r[1] is None]
 print(f'\n{ok} passed, {len(bad)} failed, {len(skip)} skipped')
 sys.exit(1 if bad else 0)

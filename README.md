@@ -485,6 +485,194 @@ In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 
+## Commands
+
+### Statements
+
+| Command | Does |
+|---|---|
+| `break` | Stops the code here, with exit code 2 |
+| `celerity(hz), celerity(module, hz)` | Sets the System's celerity, or one module's |
+| `comment … end comment` | A block the code skips: notes, or a module's port lines |
+| `connect(source, input)` | Gives a module's input a value or a Signal |
+| `delay(s)` | Waits s seconds |
+| `echo(a, …)` | Prints each value beside what produced it |
+| `escape(point), escape(point, s)` | Ends the sequence when a point's run completes; stops if it fails, or after s seconds |
+| `finish` | Ends the sequence here, finished |
+| `for k = a:b … next k` | A loop; a:step:b also works. At most 100,000 passes |
+| `function f(x) … end function, f(x) = …` | A function of its arguments, with no side effects |
+| `if c then … elseif c then … else … end if` | Runs one branch |
+| `index(1)` | Counts indices from 1 instead of 0 |
+| `let name = value, let type:: name = value` | Declares a variable, with an optional type |
+| `lineage(s!)` | Prints the chain of modules and inputs that made a Signal |
+| `output(name, value)` | Writes an output of a module written in Signet |
+| `return v` | Leaves a function or subprocess, giving v |
+| `route(v, exit, [a, b]), route(s!, merge, [t!, u!])` | Sends one value to several inputs; appends Signals |
+| `run(module), run(point)` | Runs a module, or a Starfire test point |
+| `subprocess p(x) … end subprocess` | A named block that can connect and run modules |
+| `sync(s!)` | Warps a Signal's axis to the celerity of the module it goes to next |
+| `when c within s by s … end when` | Waits until c holds, with optional deadlines |
+| `where NAME = value` | Declares a constant |
+
+### Values and markers
+
+| Command | Does |
+|---|---|
+| `module.port!` | A Signal: a module's stamped output |
+| `$name` | A parameter, given with --param name=value |
+| `ab value` | Marks a source as a parameter, file or written value (ablative, from) |
+| `ad module.input` | Marks a module input (allative, toward) |
+| `autorun` | Whether Starfire's AUTORUN is on |
+| `column(file, name)` | A CSV file's column, as a series |
+| `complete(p), failed(p), broken(p), running(p)` | Whether a point's run is in that state |
+| `ex s!` | Marks a source as a Signal (elative, out of) |
+| `v[last], v[last - 1]` | The last index |
+| `point:$name` | Another test point's parameter |
+| `point:status!` | A test point's status, such as 'PASS', as a Signal |
+| `true, false` | The Boolean values |
+
+### Literals
+
+| Command | Does |
+|---|---|
+| `'text'` | Text |
+| `(w, x, y, z)` | A quaternion |
+| `[a, b], [a, b; c, d]` | A vector; a 2-D array, row by row |
+| `{lo, hi}` | A range |
+| `1 + 2i` | A complex number (im also works) |
+
+### Operators
+
+| Command | Does |
+|---|---|
+| `& \| ~ << >>` | And, or, not and shifts, on bits |
+| `x ** p, x \\ n` | Power; nth root |
+| `+ - * /` | Arithmetic; * of two matrices is their product |
+| `.+ .- .* ./` | Value by value, on vectors |
+| `== /= < <= > >=` | Comparisons |
+| `\|z\|, >z<, z‾` | Absolute value, argument, conjugate |
+| `a and b, a or b, not a` | Boolean logic |
+| `a befits b` | Whether a fits b's type |
+| `x belongs r` | Whether x lies in a range, or is in a vector |
+| `demultiplex(bus.field!)` | One field of a bus |
+| `multiplex(a!, b!)` | Bundles Signals into a bus |
+| `a xor b` | Exclusive or, of Booleans or bits |
+
+### Math
+
+| Command | Does |
+|---|---|
+| `abs(x)` | Absolute value |
+| `arg(z)` | A complex number's argument |
+| `conj(z)` | Complex conjugate |
+| `sin, cos, tan, asin, acos, atan` | Trigonometry, in radians |
+| `Re(z), Im(z)` | Real and imaginary parts |
+| `power(x, p)` | x to the power p |
+| `root(x, n)` | nth root |
+
+### Vectors
+
+| Command | Does |
+|---|---|
+| `argmax(v), argmin(v)` | Index of the largest, smallest value |
+| `cross(a, b)` | Cross product of two 3-vectors |
+| `dot(a, b)` | Dot product |
+| `length(v)` | How many values |
+| `max(v), min(v)` | Largest, smallest value |
+| `mean(v), std(v), rms(v)` | Mean, standard deviation, root mean square |
+| `norm(v)` | Euclidean length |
+| `size(v)` | Each dimension's length |
+| `sort(v)` | Values in ascending order |
+| `sum(v), product(v)` | Sum, product of the values |
+| `transpose(m)` | Rows as columns |
+
+### Signal shaping
+
+| Command | Does |
+|---|---|
+| `excess(x, {lo, hi})` | How far x lies outside a range; 0 inside |
+| `hamming(b)` | How many bits are 1 |
+| `map(f, v)` | f applied to every value |
+| `quantize(x, step)` | x rounded to a multiple of step |
+| `saturate(x, {lo, hi})` | x held inside a range |
+| `unity` | The function that changes nothing, for map and warp |
+| `warp(fx, fy, s)` | A series with fx applied to its axis and fy to its values |
+
+### Streams
+
+| Command | Does |
+|---|---|
+| `freeze(s)` | A stream's window now, as a series |
+| `melt(series)` | Writes a series as an ended stream |
+| `sample(s), $sample(s), @sample(s)` | A stream's latest [t, value]; its value; its t |
+
+### Quaternions
+
+| Command | Does |
+|---|---|
+| `ang2quat(Z, Y, X)` | The rotation by Z, Y and X in turn, in radians, as a unit quaternion |
+| `quat2ang(q)` | [Z, Y, X] back from a quaternion |
+| `versor(q)` | q scaled to length 1 |
+
+### Matrices, tensors and tessars
+
+| Command | Does |
+|---|---|
+| `mat2series(m, axis), mat2series(m, axis, at)` | A series out of a matrix: the strongest cells, or the line through at |
+| `peak(t, axis)` | The strongest cell's coordinate on an axis |
+| `region(t, id)` | Only one region's cells |
+| `regions(t)` | The regions' IDs |
+| `series2mat(a, b)` | A matrix from two series |
+| `series2tens(a, b, c)` | A tensor from three series |
+| `series2tess(a, b, c, d)` | A tessar from four series |
+| `signature(t)` | The occupied cells, cropped to their bounding box |
+| `support(t), support(t, axis)` | How far the occupied cells reach, on every axis or one |
+| `tens2series(t, axis), tens2series(t, axis, at)` | A series out of a tensor |
+| `tess2series(t, axis), tess2series(t, axis, at)` | A series out of a tessar |
+
+### Text, numbers and input
+
+| Command | Does |
+|---|---|
+| `base(x, from, to)` | An integer's digits, from one base to another (2 to 36) |
+| `listen(type::, 'prompt')` | Asks for a value on the terminal |
+| `num2text(x)` | A number as text |
+| `text2num(t)` | Text read as a number |
+
+### Types
+
+| Command | Does |
+|---|---|
+| `bits::n` | A field of n bits, 1 to 64 |
+| `bool` | true or false |
+| `bus` | A bundle of Signals |
+| `complex` | A complex number |
+| `float` | A floating-point number |
+| `hex` | An unsigned 32-bit integer, shown in base 16 |
+| `hypercomplex` | A real, complex or quaternion number |
+| `int` | An integer |
+| `matrix::float, matrix::complex` | A 2-D array with named axes |
+| `num` | A real or complex number |
+| `quaternion` | w + xi + yj + zk |
+| `range` | {lo, hi} |
+| `real` | An int or a float |
+| `series::domain::float` | Values against an axis; also complex and quaternion |
+| `stream::domain::float` | Samples that arrive while their source runs |
+| `tensor::float, tensor::complex` | A 3-D array with named axes |
+| `tessar::float, tessar::complex` | A 4-D array with named axes |
+| `text` | Text |
+| `tuple` | Values of mixed types |
+| `vector::type` | A list of values of one type |
+
+### Port lines
+
+| Command | Does |
+|---|---|
+| `celerity hz` | The module's own celerity |
+| `in type::name, in type::name = value` | An input; with a value, optional |
+| `out type::name` | An output |
+| `window n` | The most samples in a vector, series or stream input |
+
 ## Visualizing a system
 
 In the system's working folder:
