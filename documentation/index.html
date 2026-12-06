@@ -22,6 +22,7 @@
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#whats-new-0198">What's new in 26.b.0.1.9.8</a></li>
 <li class="l3"><a href="#whats-new-0197">What's new in 26.b.0.1.9.7</a></li>
 <li class="l3"><a href="#whats-new-0196">What's new in 26.b.0.1.9.6</a></li>
 <li class="l3"><a href="#whats-new-0195">What's new in 26.b.0.1.9.5</a></li>
@@ -168,6 +169,54 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code>, ablative <code>ab</code> or allative <code>ad</code>. The Finnish-style endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> still run but are deprecated (26.b.0.1.9.7): <span class="sn">Signet</span> warns and names the prefix to write instead.</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="whats-new-0198">What's new in 26.b.0.1.9.8</h3>
+<p>Math, and a way back from <code>sync</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exp</code>, <code>ln</code>, <code>log(x, b)</code></td>
+<td>e to a power; the natural logarithm; the logarithm to any base: <code>log(8, 2)</code> is <code>3.0</code>. <code>ln(-1)</code> gives <code>0.0 + 3.141592653589793i</code>, as <code>root</code> gives complex roots</td>
+</tr>
+<tr>
+<td><code>sinh</code>, <code>cosh</code>, <code>tanh</code>, <code>asinh</code>, <code>acosh</code>, <code>atanh</code></td>
+<td>The hyperbolic functions and their inverses, complex where the real result doesn't exist</td>
+</tr>
+<tr>
+<td><code>atan2(y, x)</code></td>
+<td>The angle of the point (x, y), in radians, in the right quadrant</td>
+</tr>
+<tr>
+<td><code>floor</code>, <code>ceil</code>, <code>round</code></td>
+<td>The whole number below, above or nearest, as an <code>int</code>; <code>round</code> takes halves away from zero, so <code>round(-2.5)</code> is <code>-3</code></td>
+</tr>
+<tr>
+<td><code>mod(x, d)</code></td>
+<td>The remainder of x / d, with the sign of d: <code>mod(-7, 3)</code> is <code>2</code></td>
+</tr>
+<tr>
+<td>Every one, value by value</td>
+<td>All of them work on vectors and in <code>map</code>, as <code>sin</code> does</td>
+</tr>
+<tr>
+<td><code>proper(s!)</code></td>
+<td>A Signal back on the System's own domain axis: undoes what <code>sync</code> and <code>celerity(module, n)</code> did to it on the way, hop by hop through its lineage. Proper time on a time series, proper length on a distance series, the first axis of a named array. See <a href="#celerity-and-window">Celerity and window</a></td>
+</tr>
+<tr>
+<td><code>--lineage</code></td>
+<td>Shows each hop's warp: <code>v: synced, x100</code>, and <code>celerity warp x100</code> on a Signal a module wrote under <code>celerity(module, n)</code></td>
+</tr>
+</tbody>
+</table>
+<p>Changes from the first edition:</p>
+<ul>
+<li><code>exp</code>, <code>ln</code>, <code>log</code>, <code>sinh</code>, <code>cosh</code>, <code>tanh</code>, <code>asinh</code>, <code>acosh</code>, <code>atanh</code>, <code>atan2</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>mod</code> and <code>proper</code> are built in, so none can be a variable name: rename one called any of them.</li>
+</ul>
 <h3 id="whats-new-0197">What's new in 26.b.0.1.9.7</h3>
 <p>This is the first release allowed to change what the book's first edition prints; each change below says what to write instead. An old form that no longer runs stops with an error naming the new one; the case endings still run, with a warning.</p>
 <table>
@@ -488,6 +537,10 @@ run(logger)
 <td>On its own line just before the <code>connect</code> or <code>route</code> of that Signal: warps the Signal's domain axis to its destination's celerity</td>
 </tr>
 <tr>
+<td><code>proper(module.port!)</code></td>
+<td>The Signal on the System's own domain axis, with every <code>sync</code> and celerity override on the way undone</td>
+</tr>
+<tr>
 <td><code>celerity n</code> in a <code>signet:</code> line</td>
 <td>The celerity a module declares for itself: <code># signet: celerity 100, in float::x, out float::y</code></td>
 </tr>
@@ -499,7 +552,8 @@ run(logger)
 </table>
 <p>Every module runs at the system's celerity unless it sets its own. Changing a module's celerity with <code>celerity(module, n)</code> is like applying <code>warp</code> to every domain axis in it: each series it writes has its axis multiplied by the ratio of the celerity it would have had to the new one, and the values stay as they are. A module that declares <code>celerity 100</code> and is set to 50 writes a series twice as long in its domain. Unlike a real Lorentz transform, nothing else is transformed. That's allowed, but poor style unless there is a single data flow to speed up or slow down.</p>
 <p><code>sync</code> sets a Signal to the speed of its destination: its domain axis is multiplied by the source module's celerity over the destination's, and its values stay as they are. Both modules need a celerity, and the Signal must be a series. A series connected between modules of different celerities without <code>sync</code> still goes as written, with a warning: <code>signet: line 4: warning: sensor.volts! goes from sensor (1000) to logger (10) without sync</code>.</p>
-<p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0, and <code>celerity</code> and <code>sync</code> can still be used as names (<code>let celerity = 3</code>). Streams aren't warped. Without a <code>window</code>, an input may be any length.</p>
+<p><code>proper(s!)</code> undoes it. It follows the Signal's lineage back to the module that first wrote it, multiplying the factor each <code>sync</code> and each <code>celerity(module, n)</code> applied on the way, and divides the domain axis by the total: <code>proper(logger.trace!)</code> is <code>logger.trace!</code> on the System's own axis. It works on any domain a System steps through, such as time, distance, depth or a swept angle, so it gives proper time, proper length and so on. It refuses a Signal whose lineage went through <code>warp</code> with an axis function of its own, or whose inputs reached a module stretched by different amounts, since neither has one factor to undo. A domain that is the reciprocal of what the System steps through, such as frequency on a time-stepped System, isn't handled: <code>sync</code> and <code>proper</code> scale its axis the same way as any other.</p>
+<p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0. Streams aren't warped. Without a <code>window</code>, an input may be any length.</p>
 <p><code>melt(series)</code> is the reverse of <code>freeze</code>: it writes a real or complex series at once as an ended, stamped stream Signal (its last 1,024 samples) and gives the stream, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code>.</p>
 <p>Each module run gets its celerity in <code>SIGNET_CELERITY</code>: the one <code>celerity(module, n)</code> gives it, else its own, else the system's. Most modules declare none and get the system's; with no celerity anywhere, the variable isn't set. A module that makes samples can space them <code>1 / celerity</code> apart. The helpers read it: <code>signet.celerity()</code> in Python and <code>Signet.celerity()</code> in Julia (<code>None</code> or <code>nothing</code> when unset), <code>signet::celerity()</code> in C++ and <code>signet_celerity()</code> in C (0 when unset); other languages read the variable.</p>
 <h3 id="quaternions-elseif-and-base">Quaternions, <code>elseif</code> and <code>base</code> (26.b.0.1.7)</h3>
@@ -885,6 +939,10 @@ line 3: v = [1, 2, 3]
 <td>Writes an output of a module written in Signet</td>
 </tr>
 <tr>
+<td><code>proper(s!)</code></td>
+<td>A Signal on the System&#x27;s own axis, undoing sync and celerity overrides</td>
+</tr>
+<tr>
 <td><code>return v</code></td>
 <td>Leaves a function or subprocess, giving v</td>
 </tr>
@@ -1081,6 +1139,10 @@ line 3: v = [1, 2, 3]
 <td>A complex number&#x27;s argument</td>
 </tr>
 <tr>
+<td><code>atan2(y, x)</code></td>
+<td>The angle of the point (x, y), in radians</td>
+</tr>
+<tr>
 <td><code>conj(z)</code></td>
 <td>Complex conjugate</td>
 </tr>
@@ -1089,8 +1151,28 @@ line 3: v = [1, 2, 3]
 <td>Trigonometry, in radians</td>
 </tr>
 <tr>
+<td><code>sinh, cosh, tanh, asinh, acosh, atanh</code></td>
+<td>Hyperbolic functions</td>
+</tr>
+<tr>
+<td><code>exp(x)</code></td>
+<td>e to the power x</td>
+</tr>
+<tr>
+<td><code>floor(x), ceil(x), round(x)</code></td>
+<td>Whole number below, above, nearest (halves away from zero)</td>
+</tr>
+<tr>
 <td><code>Re(z), Im(z)</code></td>
 <td>Real and imaginary parts</td>
+</tr>
+<tr>
+<td><code>ln(x), log(x, b)</code></td>
+<td>Natural logarithm; logarithm to base b</td>
+</tr>
+<tr>
+<td><code>mod(x, d)</code></td>
+<td>Remainder of x / d, with the sign of d</td>
 </tr>
 <tr>
 <td><code>power(x, p)</code></td>

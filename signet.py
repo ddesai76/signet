@@ -156,6 +156,7 @@ class _SV:
     path: str = ""                # the file it was read from
     stamp: str = ""               # that Signal's stamp hash
     trace: dict = None            # the Signals, files and parameters it was worked out from: {name: hash or value}
+    warp: object = 1.0            # how far sync has stretched its domain axis on the way; None after warp() of its own
 
 
 def _code_part(text: str) -> str:
@@ -2171,6 +2172,8 @@ def _maths_scalar(name, args, line) -> _SV:
             return _fres(getattr(math, name)(x))
         except (OverflowError, ValueError):
             raise SignalError(line, f"{name} gives a result too large to hold")
+    if name in _MATH1 or name in _MATH2:
+        return _maths_more(name, x, args, line)
     if name in ("abs", "arg", "conj"):
         if name == "abs":
             return _fres(abs(x))
@@ -2186,6 +2189,52 @@ def _maths_scalar(name, args, line) -> _SV:
         raise SignalError(line, f"{name} gives a result too large to hold")
     except ZeroDivisionError:
         raise SignalError(line, "division by zero")
+
+
+_MATH1 = ("exp", "ln", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "floor", "ceil", "round")      # 26.b.0.1.9.8
+_MATH2 = {"log": "base", "atan2": "x", "mod": "divisor"}       # the second argument, by name
+
+
+def _maths_more(name, x, args, line) -> _SV:
+    """exp, ln, the hyperbolics (complex where a real result doesn't exist, as for asin); floor, ceil and round (half away
+    from zero) of a real, as an int; log(x, b), atan2(y, x), mod(a, b) (the sign of b, as in Julia)."""
+    y = _real_or_complex(name, args[1], line) if name in _MATH2 else None
+    if _isnan(x) or (y is not None and _isnan(y)):
+        return _SV(None, "float")
+    if name in ("floor", "ceil", "round", "atan2", "mod") and (isinstance(x, complex) or isinstance(y, complex)):
+        raise SignalError(line, f"{name} needs real numbers, got complex")
+    try:
+        if name in ("floor", "ceil", "round"):
+            if type(x) is int:
+                return _SV(x, "int")
+            r = math.floor(x) if name == "floor" else math.ceil(x) if name == "ceil" else math.copysign(math.floor(abs(x) + 0.5), x)
+            return _SV(int(r), "int")
+        if name == "atan2":
+            return _fres(math.atan2(x, y))
+        if name == "mod":
+            if y == 0:
+                raise ZeroDivisionError
+            r = x % y
+            return _SV(r, "int") if type(r) is int else _fres(float(r))
+        if name in ("ln", "log") and x == 0:
+            raise SignalError(line, f"{name} of 0 isn't defined")
+        if name == "log":
+            if isinstance(y, complex) or y <= 0 or y == 1:
+                raise SignalError(line, f"log needs a positive base other than 1, got {_show_value(args[1])}")
+            r = (cmath.log(x) if isinstance(x, complex) or x < 0 else math.log(x)) / math.log(y)
+            return _cres(r) if isinstance(r, complex) else _fres(r)
+        if name == "atanh" and not isinstance(x, complex) and abs(x) == 1:
+            raise SignalError(line, "atanh of 1 or -1 isn't defined")
+        real = not isinstance(x, complex) and not (name == "ln" and x < 0) and not (name == "acosh" and x < 1) \
+            and not (name == "atanh" and abs(x) > 1)
+        f = {"ln": "log"}.get(name, name)
+        return _fres(getattr(math, f)(x)) if real else _cres(getattr(cmath, f)(complex(x)))
+    except OverflowError:
+        raise SignalError(line, f"{name} gives a result too large to hold")
+    except ZeroDivisionError:
+        raise SignalError(line, "division by zero")
+    except ValueError:
+        raise SignalError(line, f"{name} of {_show_value(args[0])} isn't defined")
 
 
 def _power(x, p) -> _SV:
@@ -2221,13 +2270,15 @@ def _root(x, n, line) -> _SV:
 
 
 def _maths(name, args, line) -> _SV:
-    """Re, Im, abs, arg, conj, power, root and the trig functions, on a real or complex number; on every value of a vector."""
+    """Re, Im, abs, arg, conj, power, root, the trig, exponential and hyperbolic functions, log, atan2, floor, ceil, round
+    and mod, on a real or complex number; on every value of a vector."""
     if name in _ELEMENTWISE and isinstance(args[0].value, dict) and _series_parts(args[0].value):
         raise SignalError(line, f"{name} works on numbers and vectors; for a series use warp(unity, {name}, series)")
     if name in ("Re", "Im"):
         return _re_im(name, args[0], line)
     if len(args) > 1 and _is_vec(args[1]):
-        raise SignalError(line, f"{name} takes one number for the {'exponent' if name == 'power' else 'root'}, not a vector")
+        what = _MATH2.get(name) or ('exponent' if name == 'power' else 'root')
+        raise SignalError(line, f"{name} takes one number for the {what}, not a vector")
     if not _is_vec(args[0]):
         return _maths_scalar(name, args, line)
     if isinstance(args[0].value, dict) and any(isinstance(r, list) for r in args[0].value.get("re", args[0].value.get("w"))):
@@ -2821,18 +2872,60 @@ def _base(name, args, line, ctx=None) -> _SV:
             return _SV("-" * (n < 0) + out, "text")
 
 
+def _signal_warp(path: str, index: dict, depth: int = 0) -> float:
+    """How far a stamped Signal's domain axis has been stretched from the System's: its module's celerity override,
+    times what its warped inputs carried (sync's factor, times their own Signal's). Raises ValueError if that isn't one number."""
+    if depth > 32:
+        raise ValueError("its lineage is too deep to follow")
+    obj = read_sig(path)
+    w = obj.get("warp") if isinstance(obj.get("warp"), (int, float)) else 1.0
+    seen = set()
+    for port, e in (obj.get("inputs") or {}).items():
+        e = e or {}
+        k = e.get("warp", 1.0)
+        if k is None:
+            raise ValueError(f"its input {port} went through warp() with an axis function of its own")
+        for ref, h in (e.get("sources") or {}).items():
+            if "$" in ref or not h or str(h).startswith("sha256:"):
+                continue                 # a parameter or file has no warp
+            where = os.path.join(os.path.dirname(path), index.get(h, ref))
+            if os.path.isfile(where):
+                k *= _signal_warp(where, index, depth + 1)
+        if k != 1.0:
+            seen.add(round(k, 12))
+    if len(seen) > 1:
+        raise ValueError("its inputs reached it stretched by different amounts (" + ", ".join(f"x{k:g}" for k in sorted(seen)) + ")")
+    return w * (seen.pop() if seen else 1.0)
+
+
+def _proper(name, args, line, ctx=None) -> _SV:
+    """proper(s!): a stamped Signal back on the System's own domain axis, undoing what sync and celerity overrides did:
+    proper time on a time series, proper length on a distance series; a named array's first axis."""
+    sv = args[0]
+    if not sv.path or sv.file or not (_series_parts(sv.value) or _tessar_parts(sv.value)):
+        raise SignalError(line, f"proper takes a stamped Signal holding a series, matrix, tensor or tessar, such as logger.trace!, got {_show_type(sv)}")
+    try:
+        w = _signal_warp(sv.path, _sig_index(os.path.dirname(sv.path) or "."))
+    except ValueError as e:
+        raise SignalError(line, f"proper can't undo {_bang(os.path.basename(sv.path))}: {e}")
+    if w == 1.0:
+        return dataclasses.replace(sv, source=f"line {line}: proper({sv.source})", path="", stamp="")
+    return _SV(_scale_axis(sv.value, 1 / w), sv.type, f"line {line}: proper({sv.source})", trace=sv.trace)
+
+
 _DISPATCH = {"text2num": _text2num, "num2text": _num2text, "base": _base, "versor": _quat_fn, "quat2ang": _quat_fn, "ang2quat": _quat_fn, "saturate": _saturate, "excess": _excess, "quantize": _quantize, "hamming": _hamming,
          "min": _extreme, "max": _extreme, "argmin": _extreme, "argmax": _extreme,
          "sum": _reduce, "product": _reduce, "mean": _reduce, "std": _reduce, "rms": _reduce, "norm": _reduce,
          "sort": _sort, "length": _length, "size": _length, "dot": _dot, "cross": _dot, "transpose": _transpose,
          "series2tess": _tessar_fn, "tess2series": _tessar_fn, "peak": _tessar_fn, "support": _tessar_fn,
          "series2mat": _tessar_fn, "mat2series": _tessar_fn, "series2tens": _tessar_fn, "tens2series": _tessar_fn,
-         "signature": _tessar_fn, "regions": _tessar_fn, "region": _tessar_fn}
+         "signature": _tessar_fn, "regions": _tessar_fn, "region": _tessar_fn, "proper": _proper}
 
 _TRIG = ("sin", "cos", "tan", "asin", "acos", "atan")
-_ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG     # one value in, one out: map and warp can use them too
+_ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG + _MATH1     # one value in, one out: map and warp can use them too
 _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}     # built-in maths, and their argument counts
-_MATH.update({n: 1 for n in _TRIG})
+_MATH.update({n: 1 for n in _TRIG + _MATH1})
+_MATH.update({n: 2 for n in _MATH2})
 _MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "peak", "region") else 3 if n in ("base", "ang2quat")
                   else _GRID_MAKE[n] if n in _GRID_MAKE else (2, 3) if n in _GRID_SPLIT else (1, 2) if n == "support" else 1)
               for n in _DISPATCH})
@@ -2842,7 +2935,7 @@ _LISTEN = {"input": ": listen(...) asks for a value",     # the old name, before
            **{n: ": reserved for a future version" for n in _FUTURE}}
 _FNARGS = {"map": 1, "warp": 2}      # built-in calls and how many function arguments they start with
 _BUILTINS = ("map", "warp", "unity", "Re", "Im", "im", "listen", "abs", "arg", "conj", "power", "root", "sample", "freeze", "melt") \
-    + _TRIG + tuple(_DISPATCH) + _FUTURE
+    + _TRIG + _MATH1 + tuple(_MATH2) + tuple(_DISPATCH) + _FUTURE
 
 
 def _fn_name(node) -> str:
@@ -2915,7 +3008,8 @@ def _warp(fx: str, fy: str, s: _SV, line: int, ctx) -> _SV:
     if fy != "unity":
         ys = [number(_apply(fy, [_SV(None if y is None else float(y), "float")], line, ctx), "value") for y in v["values"]]
         new["values"] = [None if y is None else float(y) for y in ys]
-    return _SV(new, f"series::{parts[0]}::float", f"line {line}: warp()")
+    return _SV(new, f"series::{parts[0]}::float", f"line {line}: warp()", trace=s.trace,
+               warp=None if fx != "unity" else s.warp)
 
 
 def _arith(op, a: _SV, b: _SV, line: int) -> _SV:
@@ -4182,7 +4276,8 @@ class _Exec:
                 raise SignalError(line, f"sync: {mod if cs is None else dst} has no celerity; set one with celerity(...)")
             if not (_series_parts(sv.value) or _tessar_parts(sv.value)):
                 raise SignalError(line, f"sync works on a series or a tessar, got {_show_type(sv)}")
-            return dataclasses.replace(sv, value=_scale_axis(sv.value, cs / cd), source=f"line {line}: sync of {_bang(src[1])}")
+            return dataclasses.replace(sv, value=_scale_axis(sv.value, cs / cd), source=f"line {line}: sync of {_bang(src[1])}",
+                                       warp=None if sv.warp is None else sv.warp * cs / cd)
         if cs is not None and cd is not None and cs != cd and (_series_parts(sv.value) or _tessar_parts(sv.value)) and line not in self._warned:
             self._warned.add(line)
             text = f"line {line}: warning: {_bang(src[1])} goes from {mod} ({cs:g}) to {dst} ({cd:g}) without sync"
@@ -4205,6 +4300,8 @@ class _Exec:
         entry = {"value": sv.value, "type": sv.type or infer_type(sv.value), "source": sv.source or f"line {line}"}
         if trace:
             entry["sources"] = dict(trace)
+        if sv.warp != 1.0:                 # for proper: sync's factor, or None after warp() of its own
+            entry["warp"] = sv.warp
         self.pending.setdefault(target, {})[port] = entry
         self.lines[target, port] = line
 
@@ -4637,7 +4734,7 @@ def _status_points(refs) -> list:
     return [r.split(":")[0] for r in refs if re.fullmatch(r"[A-Za-z0-9_-]+:status\.sig", r)]
 
 
-_PROVENANCE = ("origin", "generated", "hash", "inputs", "module", "signet")
+_PROVENANCE = ("origin", "generated", "hash", "inputs", "module", "signet", "warp")
 
 
 def provenance(inputs=None, module_file=None) -> dict:
@@ -4646,18 +4743,22 @@ def provenance(inputs=None, module_file=None) -> dict:
     out = {"signet": VERSION}
     if inputs is not None:
         out["inputs"] = {port: {"value": hashlib.sha256(_canonical({"value": _denan(e.get("value")), "type": e.get("type")}).encode()).hexdigest(),
-                                "sources": dict(e.get("sources") or {})} for port, e in inputs.items()}
+                                "sources": dict(e.get("sources") or {}), **({"warp": e["warp"]} if "warp" in e else {})}
+                         for port, e in inputs.items()}
     if module_file:
         out["module"] = {"file": os.path.basename(module_file), "sha256": _file_hash(module_file)[len("sha256:"):]}
     return out
 
 
-def stamp(prefix: str, module: str, written, origin: str, inputs=None, module_file=None) -> dict:
+def stamp(prefix: str, module: str, written, origin: str, inputs=None, module_file=None, warp=None) -> dict:
     """After a run that ended well: stamp the .sig files the module wrote (named <prefix>-<module>.<port>.sig,
     or <module>.<port>.sig with no prefix) and delete its older ones that it didn't rewrite.
     `origin` is put before "<module>.<port>" in each stamp; `inputs` (the run's inputs) and `module_file`
-    are recorded for lineage. {"stamped", "deleted", "errors"}."""
+    are recorded for lineage; `warp`, the factor a celerity override stretched its outputs by, for proper.
+    {"stamped", "deleted", "errors"}."""
     prov = provenance(inputs, module_file)
+    if warp not in (None, 1, 1.0):
+        prov["warp"] = warp
     head = f"{prefix}-{module}." if prefix else f"{module}."
     pat = re.compile(r"^" + re.escape(head) + r"([A-Za-z_][A-Za-z0-9_]*)\.sig$")
     out = {"stamped": [], "deleted": [], "errors": []}
@@ -4760,7 +4861,8 @@ def lineage(path: str, folder: str = ".", module_dirs=()) -> list:
         shown = _show_value(_SV(_bits_from(str(obj.get("type") or ""), obj["value"]), str(obj.get("type") or "")))
         if len(shown) > 60:
             shown = shown[:57] + "..."
-        lines.append(pad + f"{_bang(name)} = {shown}  {obj.get('type') or ''}  made by {obj.get('origin', '?')} at {obj.get('generated', '?')}, stamp ok")
+        lines.append(pad + f"{_bang(name)} = {shown}  {obj.get('type') or ''}  made by {obj.get('origin', '?')} at {obj.get('generated', '?')}, stamp ok"
+                     + (f", celerity warp x{obj['warp']:g}" if isinstance(obj.get("warp"), (int, float)) else ""))
         if obj["hash"] in seen:
             lines.append(pad + "  (shown above)")
             return
@@ -4777,6 +4879,9 @@ def lineage(path: str, folder: str = ".", module_dirs=()) -> list:
             lines.append(pad + "  no inputs")
         for port, entry in obj["inputs"].items():
             srcs = (entry or {}).get("sources") or {}
+            if "warp" in (entry or {}):
+                k = entry["warp"]
+                lines.append(pad + f"  {port}: " + (f"synced, x{k:g}" if isinstance(k, (int, float)) else "through warp() of its own"))
             if not srcs:
                 lines.append(pad + f"  {port} <- written in the code")
             for ref, h in srcs.items():
@@ -11850,7 +11955,7 @@ class FolderHost:
                    if before.get(n) != t]
         self._contract(module, ports, written=written)
         self._warped(module, written)
-        res = stamp("", module, written, os.path.basename(os.getcwd()) + ":", inputs or {}, name)
+        res = stamp("", module, written, os.path.basename(os.getcwd()) + ":", inputs or {}, name, self.warp.get(module))
         for e in res["errors"]:
             print(f"{module}: {e}", file=sys.stderr)
 
@@ -11892,7 +11997,7 @@ class FolderHost:
                     obj = json.load(f)
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 continue                  # stamp() reports it
-            if isinstance(obj, dict) and _series_parts(obj.get("value")):
+            if isinstance(obj, dict) and (_series_parts(obj.get("value")) or _tessar_parts(obj.get("value"))):
                 obj["value"] = _scale_axis(obj["value"], k)
                 with open(n, "w", encoding="utf-8") as f:
                     f.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -11991,7 +12096,7 @@ class FolderHost:
         written = [n for n, t in self._files().items() if before.get(n) != t]
         self._contract(module, ports, written=written)
         self._warped(module, written)
-        res = stamp("", module, written, os.path.basename(os.getcwd()) + ":", inputs, file)
+        res = stamp("", module, written, os.path.basename(os.getcwd()) + ":", inputs, file, self.warp.get(module))
         for e in res["errors"]:
             print(f"{module}: {e}", file=sys.stderr)
 

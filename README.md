@@ -134,6 +134,25 @@ Waiting: `when c within s by s … end when` waits for a condition, with deadlin
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
 
+### What's new in 26.b.0.1.9.8
+
+Math, and a way back from `sync`.
+
+| Feature | What it does |
+|---|---|
+| `exp`, `ln`, `log(x, b)` | e to a power; the natural logarithm; the logarithm to any base: `log(8, 2)` is `3.0`. `ln(-1)` gives `0.0 + 3.141592653589793i`, as `root` gives complex roots |
+| `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | The hyperbolic functions and their inverses, complex where the real result doesn't exist |
+| `atan2(y, x)` | The angle of the point (x, y), in radians, in the right quadrant |
+| `floor`, `ceil`, `round` | The whole number below, above or nearest, as an `int`; `round` takes halves away from zero, so `round(-2.5)` is `-3` |
+| `mod(x, d)` | The remainder of x / d, with the sign of d: `mod(-7, 3)` is `2` |
+| Every one, value by value | All of them work on vectors and in `map`, as `sin` does |
+| `proper(s!)` | A Signal back on the System's own domain axis: undoes what `sync` and `celerity(module, n)` did to it on the way, hop by hop through its lineage. Proper time on a time series, proper length on a distance series, the first axis of a named array. See [Celerity and window](#celerity-and-window) |
+| `--lineage` | Shows each hop's warp: `v: synced, x100`, and `celerity warp x100` on a Signal a module wrote under `celerity(module, n)` |
+
+Changes from the first edition:
+
+- `exp`, `ln`, `log`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `atan2`, `floor`, `ceil`, `round`, `mod` and `proper` are built in, so none can be a variable name: rename one called any of them.
+
 ### What's new in 26.b.0.1.9.7
 
 This is the first release allowed to change what the book's first edition prints; each change below says what to write instead. An old form that no longer runs stops with an error naming the new one; the case endings still run, with a warning.
@@ -276,6 +295,7 @@ run(logger)
 | `celerity(n)` | The system's celerity. A module without one of its own runs at it |
 | `celerity(module, n)` | One module's celerity, in place of the one it declares |
 | `sync(module.port!)` | On its own line just before the `connect` or `route` of that Signal: warps the Signal's domain axis to its destination's celerity |
+| `proper(module.port!)` | The Signal on the System's own domain axis, with every `sync` and celerity override on the way undone |
 | `celerity n` in a `signet:` line | The celerity a module declares for itself: `# signet: celerity 100, in float::x, out float::y` |
 | `window n` in a `signet:` line | The most samples a vector or series input may hold. A longer one stops the run: `logger.v holds at most 1024 samples, got 2000` |
 
@@ -283,7 +303,9 @@ Every module runs at the system's celerity unless it sets its own. Changing a mo
 
 `sync` sets a Signal to the speed of its destination: its domain axis is multiplied by the source module's celerity over the destination's, and its values stay as they are. Both modules need a celerity, and the Signal must be a series. A series connected between modules of different celerities without `sync` still goes as written, with a warning: `signet: line 4: warning: sensor.volts! goes from sensor (1000) to logger (10) without sync`.
 
-Each `celerity(...)` is set once, at the top level of the wiring, with a number above 0, and `celerity` and `sync` can still be used as names (`let celerity = 3`). Streams aren't warped. Without a `window`, an input may be any length.
+`proper(s!)` undoes it. It follows the Signal's lineage back to the module that first wrote it, multiplying the factor each `sync` and each `celerity(module, n)` applied on the way, and divides the domain axis by the total: `proper(logger.trace!)` is `logger.trace!` on the System's own axis. It works on any domain a System steps through, such as time, distance, depth or a swept angle, so it gives proper time, proper length and so on. It refuses a Signal whose lineage went through `warp` with an axis function of its own, or whose inputs reached a module stretched by different amounts, since neither has one factor to undo. A domain that is the reciprocal of what the System steps through, such as frequency on a time-stepped System, isn't handled: `sync` and `proper` scale its axis the same way as any other.
+
+Each `celerity(...)` is set once, at the top level of the wiring, with a number above 0. Streams aren't warped. Without a `window`, an input may be any length.
 
 `melt(series)` is the reverse of `freeze`: it writes a real or complex series at once as an ended, stamped stream Signal (its last 1,024 samples) and gives the stream, for a `stream::` input, `sample` or `freeze`.
 
@@ -506,6 +528,7 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | `let name = value, let type:: name = value` | Declares a variable, with an optional type |
 | `lineage(s!)` | Prints the chain of modules and inputs that made a Signal |
 | `output(name, value)` | Writes an output of a module written in Signet |
+| `proper(s!)` | A Signal on the System's own axis, undoing sync and celerity overrides |
 | `return v` | Leaves a function or subprocess, giving v |
 | `route(v, exit, [a, b]), route(s!, merge, [t!, u!])` | Sends one value to several inputs; appends Signals |
 | `run(module), run(point)` | Runs a module, or a Starfire test point |
@@ -564,9 +587,15 @@ Names, functions and connections carry from one entry to the next. A block runs 
 |---|---|
 | `abs(x)` | Absolute value |
 | `arg(z)` | A complex number's argument |
+| `atan2(y, x)` | The angle of the point (x, y), in radians |
 | `conj(z)` | Complex conjugate |
 | `sin, cos, tan, asin, acos, atan` | Trigonometry, in radians |
+| `sinh, cosh, tanh, asinh, acosh, atanh` | Hyperbolic functions |
+| `exp(x)` | e to the power x |
+| `floor(x), ceil(x), round(x)` | Whole number below, above, nearest (halves away from zero) |
 | `Re(z), Im(z)` | Real and imaginary parts |
+| `ln(x), log(x, b)` | Natural logarithm; logarithm to base b |
+| `mod(x, d)` | Remainder of x / d, with the sign of d |
 | `power(x, p)` | x to the power p |
 | `root(x, n)` | nth root |
 

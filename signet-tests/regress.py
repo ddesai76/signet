@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-05
-# VERSION:        0.1.9.7
+# UPDATED:        2026-12-06
+# VERSION:        0.1.9.8
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -906,6 +906,35 @@ check('0.1.9.7 a System file stops when a module has changed since', rc != 0 and
 json.dump(dict(sgx, format='9.9.9'), open(d + '/v.sgx', 'w'))
 rc, o, e = sh(d, 'python3 signet.py v.sgx')
 check('0.1.9.7 a System file of another format is refused', rc != 0 and "v.sgx is System file format '9.9.9'; this Signet reads 0.0.1" in o + e, o + e)
+
+# ======== 26.b.0.1.9.8 additions: not in the book's first edition (math, proper) ========
+rc, o, e = run_sg('echo(exp(0), log(8, 2), ln(1), atan2(1, 1) * 4, sinh(0), cosh(0), tanh(0), asinh(0), acosh(1), atanh(0))\n'
+                  'echo(floor(2.7), ceil(2.1), round(2.5), round(-2.5), mod(-7, 3), mod(7.5, 2), ln(-1), map(floor, [1.5, -1.5]))\n')
+check('0.1.9.8 exp, ln, log, atan2, the hyperbolics, floor, ceil, round, mod; complex ln; map',
+      rc == 0 and lines(o) == ['line 1: exp(0), log(8, 2), ln(1), atan2(1, 1) * 4, sinh(0), cosh(0), tanh(0), asinh(0), acosh(1), atanh(0) = 1.0, 3.0, 0.0, 3.141592653589793, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0',
+                               'line 2: floor(2.7), ceil(2.1), round(2.5), round(-2.5), mod(-7, 3), mod(7.5, 2), ln(-1), map(floor, [1.5, -1.5]) = 2, 3, 3, -3, 2, 1.5, 0.0 + 3.141592653589793i, [1, -2]'], o + e)
+for code, msg in [('echo(ln(0))', 'line 1: ln of 0 isn\'t defined'), ('echo(log(4, 1))', 'line 1: log needs a positive base other than 1, got 1'),
+                  ('echo(mod(1, 0))', 'line 1: division by zero'), ('echo(atanh(1))', 'line 1: atanh of 1 or -1 isn\'t defined'),
+                  ('echo(floor(1 + 2i))', 'line 1: floor needs real numbers, got complex'), ('let mod = 3', 'line 1: mod is built in and can\'t be a variable')]:
+    rc, o, e = run_sg(code + '\n')
+    check(f'0.1.9.8 stops: {msg}', rc != 0 and msg in o + e, o + e)
+SENSOR = '# signet: out series::time::volts\nfrom signet import signals\nsignals.volts = signals.series([1.0, 2.0, 3.0], domain="time", start=0.0, step=0.001)\n'
+LOGGER = '# signet: in series::time::v, out series::time::trace\nfrom signet import signals\nsignals.trace = signals.v\n'
+d = folder(extra=[('sensor.py', SENSOR), ('logger.py', LOGGER),
+                  ('w.sg', 'celerity(1000)\ncelerity(logger, 10)\nrun(sensor)\nsync(sensor.volts!)\nconnect(sensor.volts!, logger.v)\nrun(logger)\n'
+                           'let p = proper(logger.trace!)\necho(logger.trace!, p, proper(sensor.volts!))\n')])
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+got = [json.loads('[' + l.split(' = ', 1)[1] + ']') for l in lines(o)]
+check('0.1.9.8 proper undoes sync and a celerity override, hop by hop', rc == 0 and len(got) == 1
+      and got[0][0]['step'] == 10.0 and got[0][1]['step'] == 0.001 and got[0][2]['step'] == 0.001, o + e)
+rc, o, e = sh(d, 'python3 signet.py --lineage logger.trace.sig')
+check('0.1.9.8 --lineage shows each hop\'s warp', rc == 0 and 'celerity warp x100' in o and 'v: synced, x100' in o, o + e)
+open(d + '/x.sg', 'w').write('function dbl(x)\n  return 2 * x\nend function\nrun(sensor)\nconnect(warp(dbl, unity, sensor.volts!), logger.v)\nrun(logger)\necho(proper(logger.trace!))\n')
+rc, o, e = sh(d, 'python3 signet.py x.sg')
+check('0.1.9.8 proper refuses a Signal that went through warp() of its own', rc != 0
+      and "line 7: proper can't undo logger.trace!: its input v went through warp() with an axis function of its own" in o + e, o + e)
+rc, o, e = run_sg('echo(proper(3.0))\n')
+check('0.1.9.8 proper takes a stamped Signal', rc != 0 and 'line 1: proper takes a stamped Signal' in o + e, o + e)
 
 # ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')
