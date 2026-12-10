@@ -1,0 +1,59 @@
+{
+  "name": "signet",
+  "displayName": "Signet",
+  "description": "Signet language support: highlighting, indenting and folding, and Starfire's Dark, Retro and NVIS themes",
+  "version": "26.0.99",
+  "publisher": "signet-lang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ddesai76/signet"
+  },
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "signet",
+        "aliases": [
+          "Signet",
+          "signet"
+        ],
+        "extensions": [
+          ".sg",
+          ".signet"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "signet",
+        "scopeName": "source.signet",
+        "path": "./syntaxes/signet.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "Starfire Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/starfire-dark.json"
+      },
+      {
+        "label": "Starfire Retro",
+        "uiTheme": "vs-dark",
+        "path": "./themes/starfire-retro.json"
+      },
+      {
+        "label": "Starfire NVIS",
+        "uiTheme": "vs-dark",
+        "path": "./themes/starfire-nvis.json"
+      }
+    ]
+  }
+}

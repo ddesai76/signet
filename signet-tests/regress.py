@@ -557,7 +557,7 @@ rc, o, e = sh(d, 'python3 signet.py s.sg')
 check('0.1.9.4 sync warps a tessar\'s domain axis (its first)', rc == 0 and 'use.d0! = 20.0' in o and 'warning' not in e, o + e)
 rc, o, e = sh(d, 'python3 signet.py n.sg')
 check('0.1.9.4 window counts a tessar\'s domain axis', rc != 0 and 'small.t holds at most 2 samples, got 3' in o + e, o + e)
-for code, msg in (('echo(peak([1, 2], 0))', 'peak takes a matrix, tensor or tessar, or a 2-D to 4-D vector, got vector::int'),
+for code, msg in (('echo(peak([1, 2], 0))', 'peak: this vector has one axis, index'),   # a vector has peak from 0.1.9.9
                   ('echo(tess2series(1))', 'line 1: tess2series takes 2 or 3 values, got 1'),
                   ('echo(series2tess(1, 2, 3))', 'line 1: series2tess takes 4 values, got 3'),
                   ('echo(series2tess(1, 2, 3, 4))', 'series2tess takes four float or complex series, got int')):
@@ -710,7 +710,7 @@ else:
     results.append(('0.1.9.5 Tessar and its regions in Julia', None, 'julia not installed')); print('SKIP 0.1.9.5 Tessar and its regions in Julia (julia not installed)')
 
 # ======== 26.b.0.1.9.7 additions: not in the book's first edition ========
-# Cleanup, part 1: newly reserved words, end with its block word, case endings deprecated (they still run)
+# Cleanup, part 1: newly reserved words, end with its block word, case endings deprecated (removed in 0.1.9.9)
 for code, msg in (('let sync = 3', 'line 1: sync is a reserved word: choose another name'),
                   ('let status = 3', 'line 1: status is a reserved word: choose another name'),
                   ('if true then\necho(1)\nend', 'line 3: end needs its block word: end if'),
@@ -721,11 +721,10 @@ for code, msg in (('let sync = 3', 'line 1: sync is a reserved word: choose anot
 ECHO = '# signet: in text::input, out text::output\nfrom signet import signals\nsignals.output = signals.input\n'
 d = folder(extra=[('m.py', ECHO), ('c.sg', "connect('hi', m.input)\nrun(m)\nconnect(m.output.sta!, m.lle.input)\nrun(m)\necho(m.output!)\n")])
 rc, o, e = sh(d, 'python3 signet.py c.sg')
-check('0.1.9.7 case endings still run, with a warning naming the prefix', rc == 0 and 'm.output! = "hi"' in o
-      and 'line 3: warning: m.output.sta!: case endings are deprecated; write ex m.output!' in e
-      and 'line 3: warning: m.lle.input: case endings are deprecated; write ad m.input' in e, o + e)
+check('0.1.9.7 case endings (removed in 0.1.9.9) stop, naming the prefix', rc != 0
+      and 'line 3: case endings are gone: write ex m.output!' in o + e, o + e)
 rc, o, e = sh(d, 'python3 signet.py c.sg --check')
-check('0.1.9.7 --check warns about case endings', rc == 0 and 'c.sg: ok' in o and 'write ex m.output!' in e, o + e)
+check('0.1.9.7 --check stops on case endings', rc != 0 and 'write ex m.output!' in o + e, o + e)
 # let takes what a port takes: a complex or quaternion vector as vector::
 rc, o, e = run_sg('let vector::v = [1 + 2i, 3i]\nlet vector::q = [(1, 0, 0, 0)]\necho(v, q)\n')
 check('0.1.9.7 let vector:: takes a complex or quaternion vector', rc == 0 and '= [1.0 + 2.0i, 0.0 + 3.0i], [(1.0, 0.0, 0.0, 0.0)]' in o, o + e)
@@ -936,9 +935,158 @@ check('0.1.9.8 proper refuses a Signal that went through warp() of its own', rc 
 rc, o, e = run_sg('echo(proper(3.0))\n')
 check('0.1.9.8 proper takes a stamped Signal', rc != 0 and 'line 1: proper takes a stamped Signal' in o + e, o + e)
 
+# ======== 26.b.0.1.9.9 additions: not in the book's first edition (cleanup, part 2) ========
+for code, msg in (('connect(m.output.sig, m.input)', 'line 1: write m.output! (.sig is the file name)'),
+                  ('echo(10:psu.volts.sig)', 'line 1: write 10:psu.volts! (.sig is the file name)'),
+                  ('connect(m.output.sta!, m.input)', 'line 1: case endings are gone: write ex m.output!'),
+                  ('connect(1.0, m.lle.input)', 'line 1: case endings are gone: write ad m.input'),
+                  ('echo($volts.lta)', 'line 1: case endings are gone: write ab $volts'),
+                  ('LET x = 1', 'line 1: keywords are lower case: let'),
+                  ('let x = TRUE', 'line 1: keywords are lower case: true'),
+                  ('let real::x = 1.0', 'line 1: real is float: write float::'),
+                  ('echo(1 != 2)', 'line 1: not equal is /='),
+                  ('if false then\necho(1)\nelse if true then\necho(2)\nend if', 'line 3: write elseif'),
+                  ('let b = multiplex(1.0)\necho(demultiplex(b.watts!))', 'line 2: a bus field is b.watts, without !')):
+    rc, o, e = run_sg(code + '\n')
+    check(f'0.1.9.9 stops: {msg}', rc != 0 and msg in o + e, o + e)
+rc, o, e = run_sg("echo('a.sig # m.sta', 1 /= 2)   # x.sig and LET in a comment\n")
+check('0.1.9.9 strings and comments keep .sig and case endings', rc == 0 and 'a.sig # m.sta' in o and 'true' in o, o + e)
+d = folder(extra=[('m.py', '# signet: in float::sta, out float::lla\nfrom signet import signals\nsignals.lla = signals.sta * 2\n'),
+                  ('c.sg', 'connect(1.5, m.sta)\nrun(m)\nlet w = 4.0\nlet b = multiplex(m.lla!, w)\necho(b, demultiplex(b.m.lla), demultiplex(b.w))\n'),
+                  ('w.sg', 'connect(1.0, r.x)\nrun(r)\n'), ('r.py', '# signet: in real::x\n')])
+rc, o, e = sh(d, 'python3 signet.py c.sg')
+check('0.1.9.9 sta and lla are port names; a bus field is the Signal\'s name without !', rc == 0
+      and '"m.lla": {"value": 3.0' in o and '"w": {"value": 4.0' in o and '}}, 3.0, 4.0' in o, o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+check('0.1.9.9 a port declared real:: stops', rc != 0 and 'port x: real is float: write float::' in o + e, o + e)
+d = folder(extra=[('c.sg', 'let b = old.dash!\necho(demultiplex(b.watts))\n')])
+rc, o, e = sh(d, f'"{sys.executable}" -c "import json, signet; o = dict(value={{\'watts.sig\': dict(value=2.0, type=\'float\')}}, type=\'bus\', '
+              f'origin=\'XX-000:old\', generated=\'2026-01-01T00:00:00Z\'); o[\'hash\'] = signet._sig_hash(o); open(\'old.dash.sig\', \'w\').write(json.dumps(o))"')
+rc, o, e = sh(d, 'python3 signet.py c.sg') if rc == 0 else (rc, o, e)
+check('0.1.9.9 demultiplex reads a bus written before 0.1.9.9', rc == 0 and '= 2.0' in o, o + e)
+
+# ======== 26.b.0.1.9.9 additions: not in the book's first edition (plot, logo, series peak and support, sources) ========
+SINE = ('# signet: in float::k, out series::time::float::y, out text::note, out vector::complex::path\nfrom signet import signals\n'
+        'signals.y = signals.series([k * signals.k for k in range(5)], domain="time", start=0.0, step=0.5)\n'
+        'signals.note = "gain k"\nsignals.path = [1 + 2j, 3 + 1j]\n')
+for code, msg in (('let plot = 1', 'line 1: plot is a reserved word: choose another name'),
+                  ('connect(1.0, plot.y)', 'line 1: plot is reserved: rename the module, such as chart'),
+                  ("plot(1.0, [colour='red'])", 'line 1: plot has no option colour (title, style, panel, theme, label, units)'),
+                  ("plot(1.0, [style='bar'])", "line 1: plot's style is one of auto, 3D, line, scatter, xy, heat, mesh, not 'bar'"),
+                  ("plot(1.0, [panel='M'])", "line 1: plot's panel is one of L, R, not 'M'"),
+                  ("plot(1.0, [title=3])", "line 1: plot's title is a text, such as title='...'"),
+                  ('plot(1.0, 2.0, 3.0)', 'line 1: plot takes one or two values, then an option list'),
+                  ("logo('mark.gif')", "line 1: logo writes a .svg or .png, not 'mark.gif'"),
+                  ("logo('mark.png', 9)", 'line 1: logo\'s size is a whole number of pixels from 16 to 4096, got 9')):
+    rc, o, e = run_sg(code + '\n')
+    check(f'0.1.9.9 stops: {msg}', rc != 0 and msg in o + e, o + e)
+d = folder(extra=[('sine.py', SINE), ('m.sg', "# signet: in float::x, out float::y\nplot(x)\noutput(y, x)\n"),
+                  ('w.sg', "connect(2.0, sine.k)\nrun(sine)\nlet v = [1.0, 2.0]\n"
+                           "plot(sine.y!, [title='Gain', label='y'])\nplot(sine.note!, [title='Gain'])\n"
+                           "plot(v, [3.0, 4.0], [style='SCATTER', theme='nvis'])\nplot(sine.path!)\n"),
+                  ('u.sg', 'connect(1.0, m.x)\nrun(m)\n')])
+rc, o, e = sh(d, f'"{sys.executable}" -c "import json, signet; f = signet.plots(open(\'w.sg\').read()); print(json.dumps([f, signet.plot_pages(f, \'w\')]))"')
+f, pages = json.loads(o) if rc == 0 else ([], [])
+check('0.1.9.9 plots() reads plot() lines without running; pages group by title, an untitled line is its own',
+      len(f) == 4 and f[0] == {'line': 4, 'refs': [['sine.y.sig']], 'values': ['sine.y!'], 'options': {'title': 'Gain', 'label': 'y'}}
+      and f[2]['options'] == {'style': 'scatter', 'theme': 'NVIS'} and f[2]['values'] == ['v', 'value'] and f[2]['refs'] == [[], []]
+      and [(p['title'], [l['line'] for l in p['lines']]) for p in pages] == [('Gain', [4, 5]), ('w-1', [6]), ('w-2', [7])], o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+spec = json.load(open(d + '/Gain.plot.json')) if os.path.isfile(d + '/Gain.plot.json') else {}
+check('0.1.9.9 the CLI writes each page\'s spec, the Signals by path and other values inline', rc == 0
+      and [l['line'] for l in spec.get('lines', [])] == [4, 5] and spec['lines'][0]['values'][0]['path'].endswith('sine.y.sig')
+      and json.load(open(d + '/w-1.plot.json'))['lines'][0]['values'] == [{'label': 'v', 'type': 'vector::float', 'value': [1.0, 2.0]},
+                                                                         {'label': 'value', 'type': 'vector::float', 'value': [3.0, 4.0]}], o + e)
+try:
+    if BIN:
+        raise ImportError       # a binary of Signet never takes Plotly along
+    import plotly  # noqa: F401
+    html = open(d + '/Gain.html', encoding='utf-8').read() if os.path.isfile(d + '/Gain.html') else ''
+    check('0.1.9.9 with plotly, each page is a self-contained .html (no external URL)', 'signet: plot Gain: Gain.html' in e
+          and 'drawPage(document.getElementById' in html and 'gain k' in html and not re.search(r'<(script|link|img)[^>]+(src|href)=["\']https?:', html), e)
+except ImportError:
+    check('0.1.9.9 without plotly (or in a binary), the CLI says where the spec is', 'Gain.plot.json (pip install plotly' in e, e)
+rc, o, e = sh(d, 'python3 signet.py u.sg')
+check('0.1.9.9 plot in a module stops', rc != 0 and 'plot belongs in wiring or a Signals box, not a module' in o + e, o + e)
+if shutil.which('node'):
+    js = sh(REL, f'"{sys.executable}" -c "import signet; print(signet.plot_js())"')[1]
+    open(d + '/plot.js', 'w').write(js)
+    probe = ("const P = require('./plot.js'); const s = JSON.parse(require('fs').readFileSync('Gain.plot.json'));"
+             "const vals = {}; s.lines.forEach(l => l.values.forEach(v => { if (v.path) vals[v.path] = JSON.parse(require('fs').readFileSync(v.path)); }));"
+             "const f = P.plotFigure(s, vals); const t = JSON.parse(require('fs').readFileSync('w-2.plot.json')); const tv = {};"
+             "t.lines.forEach(l => l.values.forEach(v => { if (v.path) tv[v.path] = JSON.parse(require('fs').readFileSync(v.path)); }));"
+             "const g = P.plotFigure(t, tv, 'Retro');"
+             "console.log(JSON.stringify([f.header, f.panels.L.data[0].x, f.panels.L.data[0].y, f.panels.L.layout.xaxis.title.text, f.theme,"
+             " g.panels.L.data[0].x, g.panels.L.data[0].y, g.panels.L.layout.paper_bgcolor]))")
+    rc, o, e = sh(d, f"node -e \"{probe}\"")
+    check('0.1.9.9 plot.js: a text in the header, a series against its domain, a complex vector as a path, the theme',
+          rc == 0 and json.loads(o) == [['gain k'], [0, 0.5, 1, 1.5, 2], [0, 2, 4, 6, 8], 'Time', 'Dark', [1, 3], [2, 1], '#0B0A0C'], o + e)
+d = folder(extra=[('sine.py', SINE), ('w.sg', 'connect(-1.5, sine.k)\nrun(sine)\nlet s = sine.y!\nlet v = [0.0, 2.0, -4.0]\n'
+                                             'echo(peak(s), support(s), peak(s, "time"), peak(v), support(v))\n')])
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+check('0.1.9.9 peak and support on a series and a vector', rc == 0 and '= 2.0, [-0.25, 2.25], 2.0, 2, [0, 2]' in o, o + e)
+d = folder(extra=[('sine.py', SINE), ('w.sg', 'connect(2.0, sine.k)\nrun(sine)\nlogo()\nlogo(\'m.png\', 64)\n')])
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+png = open(d + '/m.png', 'rb').read() if os.path.isfile(d + '/m.png') else b''
+check('0.1.9.9 logo() writes the aeroshock grid as .svg and .png', rc == 0 and '<svg' in open(d + '/logo.svg').read()
+      and png[:8] == b'\x89PNG\r\n\x1a\n' and png[16:24] == bytes([0, 0, 0, 64, 0, 0, 0, 64]), o + e)
+rc, o, e = sh(d, 'python3 signet.py w.sg --sgx --sources')
+sx = json.load(open(d + '/w.sgx')) if rc == 0 else {}
+shutil.move(d + '/sine.py', d + '/sine.keep')
+rc2, o2, e2 = sh(d, 'python3 signet.py w.sgx --check')
+check('0.1.9.9 --sgx --sources puts each module\'s source in the System file, which then stands in for the file',
+      sx.get('sources') == {'sine': SINE} and rc2 == 0 and 'w.sgx: ok' in o2, o + e + o2 + e2)
+d = folder(extra=[('q.py', '# signet: out series::time::quaternion::att\nfrom signet import signals\n'
+                           'signals.att = {"domain": "time", "start": 0.0, "step": 1.0, "values": [(1, 0, 0, 0), (0.6, 0.8, 0, 0)]}\n'),
+                  ('w.sg', 'run(q)\necho(q.att!)\n')])
+rc, o, e = sh(d, 'python3 signet.py w.sg')
+check('0.1.9.9 a Python module\'s series of (w, x, y, z) tuples is a quaternion series', rc == 0
+      and json.load(open(d + '/q.att.sig')).get('type') == 'series::time::quaternion', o + e)
+
+# ======== 26.b.0.1.9.9 additions: not in the book's first edition (editor support) ========
+import zipfile
+d = tempfile.mkdtemp()
+rc, o, e = sh(d, f'"{sys.executable}" "{REL}/tools/vscode.py" ext')
+tree = lambda root: {os.path.relpath(os.path.join(r, f), root).replace(os.sep, '/'): open(os.path.join(r, f), encoding='utf-8').read()
+                     for r, _, fs in os.walk(root) for f in fs}
+got, kept = tree(d + '/ext'), tree(REL + '/tools/vscode-signet')
+check('0.1.9.9 tools/vscode-signet is what tools/vscode.py builds', rc == 0 and got and got == kept,
+      o + e + ' differ: ' + ', '.join(sorted(k for k in set(got) | set(kept) if got.get(k) != kept.get(k))))
+pkg = json.loads(got.get('package.json', '{}'))
+gram = json.loads(got.get('syntaxes/signet.tmLanguage.json', '{}'))
+pats = []
+def walk(x):
+    if isinstance(x, dict):
+        pats.extend(x[k] for k in ('match', 'begin', 'end') if isinstance(x.get(k), str))
+        for v in x.values(): walk(v)
+    elif isinstance(x, list):
+        for v in x: walk(v)
+walk(gram)
+bad = []
+for pt in pats:
+    try: re.compile(pt)
+    except re.error as err: bad.append(f'{pt[:40]}: {err}')
+check('0.1.9.9 the extension: .sg and .signet, its grammar compiles, three Starfire themes',
+      pkg.get('contributes', {}).get('languages', [{}])[0].get('extensions') == ['.sg', '.signet'] and len(pats) > 20 and not bad
+      and [t['label'] for t in pkg['contributes']['themes']] == ['Starfire Dark', 'Starfire Retro', 'Starfire NVIS'], '; '.join(bad))
+rc, o, e = sh(d, f'"{sys.executable}" "{REL}/tools/vscode.py" s.vsix')
+z = zipfile.ZipFile(d + '/s.vsix') if rc == 0 and os.path.isfile(d + '/s.vsix') else None
+names = set(z.namelist()) if z else set()
+check('0.1.9.9 tools/vscode.py X.vsix writes the package', z and {'[Content_Types].xml', 'extension.vsixmanifest', 'extension/package.json',
+      'extension/syntaxes/signet.tmLanguage.json', 'extension/themes/starfire-nvis.json'} <= names
+      and f'Version="{pkg.get("version")}"' in z.read('extension.vsixmanifest').decode(), o + e + str(sorted(names)))
+rc, o, e = sh(folder(), 'python3 signet.py --vscode')
+check('0.1.9.9 signet itself has no --vscode: the extension comes from GitHub or the Marketplace', rc != 0, o + e)
+rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(set(signet._BUILTINS) - signet._KEYWORDS - {{\'im\', \'unity\', \'listen\', \'sample\'}})))"')
+want = set(o.split())
+gb = open(REL + '/tools/signet.gbnf', encoding='utf-8').read()
+listed = set(re.findall(r'"([A-Za-z_][A-Za-z0-9_]*)"', gb.split('builtin   ::=')[1].split('\n\n')[0]))
+check('0.1.9.9 tools/signet.gbnf lists every built-in function', rc == 0 and want and listed == want,
+      'missing: ' + ', '.join(sorted(want - listed)) + '; extra: ' + ', '.join(sorted(listed - want)))
+
 # ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')
-unbuilt = {'while', 'per', 'interchange', 'fixed', 'units'}          # reserved for a future version
+unbuilt = {'while', 'per', 'interchange', 'fixed', 'units', 'real'}  # reserved for a future version; real:: is gone
 words = set(o.split()) - unbuilt
 for doc, start, end in (('README.md', '## Commands', '## Visualizing a system'),
                         ('documentation/index.html', 'id="commands"', 'id="visualizing-a-system"')):

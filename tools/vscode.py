@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+
+# vscode.py:      BUILDS SIGNET'S VS CODE EXTENSION FROM SIGNET'S OWN WORD LISTS
+# AUTHOR:         DANIEL DESAI
+# UPDATED:        2026-12-09
+# VERSION:        26.b.0.1.9.9
+#
+# python3 tools/vscode.py DEST: DEST a folder writes the extension's files (release.sh keeps tools/vscode-signet);
+# DEST a .vsix writes the package, which release.yml attaches to the GitHub release and publishes when it has tokens.
+# Colours come from the user's theme: the grammar names what each token is. Three Starfire themes come with it.
+
+import json
+import os
+import sys
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import signet  # noqa: E402  (the repo's signet.py, beside tools/)
+
+_VSC_THEMES = {          # Starfire's dark themes: (label, background, ink, accents or None for one ink)
+    "dark": ("Starfire Dark", "#080908", "#b8ffd0", {"comment": "#618a6b", "keyword": "#B388FF", "type": "#6B7BFF",
+             "name": "#00A3E0", "signal": "#FD3DB5", "file": "#D6455D", "number": "#FFB300", "string": "#39ff14",
+             "panel": "#0c0e0c", "hi": "#101310", "line": "#243520", "line2": "#405a3a", "accent": "#00A3E0",
+             "error": "#ff2800", "warning": "#e8c000"}),
+    "retro": ("Starfire Retro", "#0B0A0C", "#FFB300", None),
+    "nvis": ("Starfire NVIS", "#0B0A0C", "#39FF14", None),
+}
+
+
+def _vsc_version() -> str:
+    """VS Code wants x.y.z: 26.b.0.1.N.M is 26.0.(N*10+M), as on PyPI; 27.1.0.0 is 27.1.0."""
+    parts = signet.VERSION.split(".")
+    if parts[1] == "b":
+        n = [int(x) for x in parts[4:]] + [0]
+        return f"{parts[0]}.0.{n[0] * 10 + n[1]}"
+    return ".".join(parts[:3])
+
+
+def _vsc_grammar() -> dict:
+    words = lambda ws: r"\b(?:" + "|".join(sorted(ws, key=lambda w: (-len(w), w))) + r")\b"
+    control = sorted(signet._KEYWORDS - {"and", "or", "not", "xor", "belongs", "befits", "ex", "ab", "ad", "true", "false",
+                                  "complete", "failed", "broken", "running", "in"})
+    builtins = sorted(set(signet._BUILTINS) - signet._KEYWORDS - {"im", "unity"})
+    types = sorted(signet._TYPE_WORDS - {"fixed", "units", "real"})
+    ty = r"\b(?:" + "|".join(types) + r")::(?:[A-Za-z0-9_]+::)*"
+    port = {"begin": r"^\s*(#)\s*(signet:)", "end": r"$", "name": "meta.ports.signet",
+            "beginCaptures": {"1": {"name": "comment.line.number-sign.signet"}, "2": {"name": "keyword.other.ports.signet"}},
+            "patterns": [{"match": r"\b(?:in|out|celerity|window)\b", "name": "keyword.other.ports.signet"},
+                         {"match": ty, "name": "storage.type.signet"}, {"include": "#literals"},
+                         {"match": r"\b[A-Za-z_]\w*\b", "name": "variable.other.port.signet"}]}
+    return {
+        "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+        "name": "Signet", "scopeName": "source.signet", "fileTypes": ["sg", "signet"],
+        "patterns": [port, {"include": "#comments"}, {"include": "#code"}],
+        "repository": {
+            "comments": {"patterns": [
+                {"begin": r"^\s*comment\s*$", "end": r"^\s*end\s+comment\s*$", "name": "comment.block.signet"},
+                {"match": r"#.*$", "name": "comment.line.number-sign.signet"}]},
+            "literals": {"patterns": [
+                {"match": r"'[^'\n]*'|\"[^\"\n]*\"", "name": "string.quoted.signet"},
+                {"match": r"\bhex::(?:0[xX])?[0-9A-Fa-f]+\b", "name": "constant.numeric.hex.signet"},
+                {"match": r"\bbits::\d+::[01]+\b", "name": "constant.numeric.bits.signet"},
+                {"match": r"(?<![\w.])(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:im|i)\b", "name": "constant.numeric.complex.signet"},
+                {"match": r"(?<![\w.])(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])", "name": "constant.numeric.signet"},
+                {"match": r"\b(?:true|false|im)\b", "name": "constant.language.signet"}]},
+            "code": {"patterns": [
+                {"match": r"(?i)\b(function|subprocess)\s+([A-Za-z_]\w*)",
+                 "captures": {"1": {"name": "keyword.control.signet"}, "2": {"name": "entity.name.function.definition.signet"}}},
+                {"match": r"'[^'\n]*'|\"[^\"\n]*\"", "name": "string.quoted.signet"},
+                {"match": r"(?:\b[A-Za-z0-9_-]+:)?\b[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*!", "name": "variable.other.signal.signet"},
+                {"match": r"\b[A-Za-z0-9_-]+:\$[A-Za-z_]\w*|\$(?!sample\b)[A-Za-z_]\w*", "name": "variable.parameter.signet"},
+                {"match": r"(?:\b[A-Za-z0-9_-]+:)?\b[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:csv|tsv|txt|json|png|jpe?g|gif|svg|dat|bin|h5|mat)\b",
+                 "name": "string.unquoted.path.signet"},
+                {"match": r"\b[A-Za-z0-9_-]+:[A-Za-z_]\w*\b", "name": "variable.other.port.signet"},
+                {"include": "#literals"},
+                {"match": r"\bbits::\d+\b|" + ty, "name": "storage.type.signet"},
+                {"match": r"(?:[$@]|\b)sample(?=\s*\()|\b(?:" + "|".join(builtins) + r")\b", "name": "support.function.builtin.signet"},
+                {"match": r"\b(?:complete|failed|broken|running)(?=\s*\()", "name": "support.function.builtin.signet"},
+                {"match": r"\b(?:ex|ab|ad)\b(?=\s+[\w$])", "name": "keyword.other.case.signet"},
+                {"match": r"\b(?:and|or|not|xor|belongs|befits)\b", "name": "keyword.operator.word.signet"},
+                {"match": words(control + ["status"]), "name": "keyword.control.signet"},
+                {"match": r"\b[A-Za-z_]\w*(?=\s*\()", "name": "entity.name.function.signet"},
+                {"match": r"\b[A-Za-z0-9_-]+(?:\.[A-Za-z_]\w*)+\b", "name": "variable.other.port.signet"},
+                {"match": r"\*\*|\\\\|\.[*/+\-]|==|/=|<=|>=|<<|>>|[-+*/<>=|&~@‾]", "name": "keyword.operator.signet"},
+                {"match": r"\b[A-Za-z_]\w*\b", "name": "variable.other.signet"}]}}}
+
+
+def _vsc_theme(key: str) -> dict:
+    label, bg, ink, acc = _VSC_THEMES[key]
+    mono = acc is None
+    a = acc or dict({k: ink for k in ("comment", "keyword", "type", "name", "signal", "file", "number", "string",
+                                       "accent", "error", "warning", "line", "line2")}, panel=bg, hi=bg)
+    tok = lambda scope, color, style="": {"scope": scope, "settings": dict({"foreground": color}, **({"fontStyle": style} if style else {}))}
+    colors = {
+        "editor.background": bg, "editor.foreground": ink, "editorCursor.foreground": a["accent"],
+        "editor.lineHighlightBackground": a["hi"], "editor.selectionBackground": a["accent"] + "40",
+        "editorLineNumber.foreground": a["comment"] + ("80" if mono else ""), "editorLineNumber.activeForeground": ink,
+        "editorIndentGuide.background1": a["line"] + ("40" if mono else ""), "editorWhitespace.foreground": a["line"] + "60",
+        "editorError.foreground": a["error"], "editorWarning.foreground": a["warning"],
+        "foreground": ink, "focusBorder": a["accent"], "widget.border": a["line2"],
+        "sideBar.background": a["panel"], "sideBar.foreground": ink, "sideBarSectionHeader.background": a["panel"],
+        "activityBar.background": bg, "activityBar.foreground": a["accent"], "activityBarBadge.background": a["accent"],
+        "activityBarBadge.foreground": bg, "titleBar.activeBackground": bg, "titleBar.activeForeground": ink,
+        "statusBar.background": bg, "statusBar.foreground": ink, "statusBar.border": a["line"],
+        "tab.activeBackground": a["hi"], "tab.inactiveBackground": bg, "tab.activeForeground": ink,
+        "tab.inactiveForeground": a["comment"] + ("99" if mono else ""), "tab.border": a["line"], "tab.activeBorderTop": a["accent"],
+        "editorGroupHeader.tabsBackground": bg, "panel.background": bg, "panel.border": a["line"],
+        "terminal.background": bg, "terminal.foreground": ink, "input.background": a["panel"], "input.border": a["line2"],
+        "button.background": a["accent"], "button.foreground": bg, "list.activeSelectionBackground": a["accent"] + "40",
+        "list.hoverBackground": a["hi"] if not mono else ink + "20", "badge.background": a["accent"], "badge.foreground": bg,
+        "scrollbarSlider.background": a["line2"] + "60", "dropdown.background": a["panel"]}
+    k = "bold" if mono else ""
+    return {"name": label, "type": "dark", "semanticHighlighting": False, "colors": colors, "tokenColors": [
+        tok(["comment", "punctuation.definition.comment"], a["comment"], "italic" if mono else ""),
+        tok(["keyword", "keyword.control", "keyword.other", "storage.modifier", "support.function", "support.function.builtin"], a["keyword"], k),
+        tok(["keyword.operator", "punctuation"], ink),
+        tok(["storage.type", "entity.name.type", "support.type"], a["type"], "italic" if mono else ""),
+        tok(["variable", "entity.name.function", "variable.other.port"], a["name"]),
+        tok(["variable.other.signal"], a["signal"], "underline" if mono else ""),
+        tok(["variable.parameter"], a["name"], "italic" if mono else ""),
+        tok(["string.unquoted.path"], a["file"], "underline" if mono else ""),
+        tok(["constant", "constant.numeric", "constant.language"], a["number"]),
+        tok(["string"], a["string"]),
+        tok(["meta.ports"], ink)]}
+
+
+def _vsc_files() -> dict:
+    """The extension's files, {path: text}: grammar, themes, language settings and package.json."""
+    lang = {"comments": {"lineComment": "#"},
+            "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+            "autoClosingPairs": [{"open": "(", "close": ")"}, {"open": "[", "close": "]"}, {"open": "{", "close": "}"},
+                                 {"open": "'", "close": "'", "notIn": ["string", "comment"]},
+                                 {"open": "\"", "close": "\"", "notIn": ["string", "comment"]}],
+            "surroundingPairs": [["(", ")"], ["[", "]"], ["{", "}"], ["'", "'"], ["\"", "\""]],
+            "indentationRules": {
+                "increaseIndentPattern": r"(?i)^\s*(if\b.*|elseif\b.*|else\s*(#.*)?|when\b.*|for\b.*|function\b.*|subprocess\b.*|comment\s*)$",
+                "decreaseIndentPattern": r"(?i)^\s*(end\b.*|elseif\b.*|else\b.*|next\b.*)$"},
+            "folding": {"markers": {"start": r"(?i)^\s*(if|when|for|function|subprocess|comment)\b",
+                                    "end": r"(?i)^\s*(end|next)\b"}},
+            "wordPattern": r"[A-Za-z_$][\w]*"}
+    pkg = {"name": "signet", "displayName": "Signet", "description": "Signet language support: highlighting, indenting and folding, "
+           "and Starfire's Dark, Retro and NVIS themes", "version": _vsc_version(), "publisher": "signet-lang",
+           "license": "MIT", "repository": {"type": "git", "url": "https://github.com/ddesai76/signet"},
+           "engines": {"vscode": "^1.70.0"}, "categories": ["Programming Languages", "Themes"],
+           "contributes": {
+               "languages": [{"id": "signet", "aliases": ["Signet", "signet"], "extensions": [".sg", ".signet"],
+                              "configuration": "./language-configuration.json"}],
+               "grammars": [{"language": "signet", "scopeName": "source.signet", "path": "./syntaxes/signet.tmLanguage.json"}],
+               "themes": [{"label": _VSC_THEMES[k][0], "uiTheme": "vs-dark", "path": f"./themes/starfire-{k}.json"} for k in _VSC_THEMES]}}
+    readme = (f"# Signet for VS Code\n\nHighlighting, indenting and folding for Signet (`.sg`, `.signet`), version {signet.VERSION}. "
+              "Colours come from your theme. Three of Starfire's themes come with it: Starfire Dark, Starfire Retro and "
+              "Starfire NVIS (Preferences: Color Theme).\n\nBuilt by tools/vscode.py in the Signet repo.\n")
+    j = lambda d: json.dumps(d, indent=2, ensure_ascii=False) + "\n"
+    out = {"package.json": j(pkg), "language-configuration.json": j(lang), "syntaxes/signet.tmLanguage.json": j(_vsc_grammar()),
+           "README.md": readme, "LICENSE.txt": "MIT License: see https://github.com/ddesai76/signet\n"}
+    out.update({f"themes/starfire-{k}.json": j(_vsc_theme(k)) for k in _VSC_THEMES})
+    return out
+
+
+def build(dest: str) -> str:
+    """dest a folder: the extension's files; dest a .vsix: the package. Returns what it wrote."""
+    files = _vsc_files()
+    if dest and not dest.lower().endswith(".vsix"):
+        for rel, text in files.items():
+            path = os.path.join(dest, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        return f"wrote the extension to {dest}"
+    ver = _vsc_version()
+    manifest = ('<?xml version="1.0" encoding="utf-8"?>\n<PackageManifest Version="2.0.0" '
+                'xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">\n'
+                f'  <Metadata>\n    <Identity Language="en-US" Id="signet" Version="{ver}" Publisher="signet-lang"/>\n'
+                '    <DisplayName>Signet</DisplayName>\n    <Description xml:space="preserve">Signet language support and Starfire themes</Description>\n'
+                '    <Categories>Programming Languages,Themes</Categories>\n    <GalleryFlags>Public</GalleryFlags>\n'
+                '    <Properties>\n      <Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.70.0"/>\n'
+                '      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui,workspace,web"/>\n    </Properties>\n  </Metadata>\n'
+                '  <Installation>\n    <InstallationTarget Id="Microsoft.VisualStudio.Code"/>\n  </Installation>\n  <Dependencies/>\n'
+                '  <Assets>\n    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>\n'
+                '    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/>\n'
+                '  </Assets>\n</PackageManifest>\n')
+    types = ('<?xml version="1.0" encoding="utf-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension=".json" ContentType="application/json"/><Default Extension=".md" ContentType="text/markdown"/>'
+             '<Default Extension=".txt" ContentType="text/plain"/><Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>\n')
+    path = dest
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", types)
+        z.writestr("extension.vsixmanifest", manifest)
+        for rel, text in files.items():
+            z.writestr("extension/" + rel, text)
+    return f"wrote {path}"
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: python3 tools/vscode.py DEST   (a folder, or a .vsix file)")
+    print(build(sys.argv[1]))

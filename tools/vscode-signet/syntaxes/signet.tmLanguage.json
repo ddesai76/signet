@@ -1,0 +1,168 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Signet",
+  "scopeName": "source.signet",
+  "fileTypes": [
+    "sg",
+    "signet"
+  ],
+  "patterns": [
+    {
+      "begin": "^\\s*(#)\\s*(signet:)",
+      "end": "$",
+      "name": "meta.ports.signet",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.number-sign.signet"
+        },
+        "2": {
+          "name": "keyword.other.ports.signet"
+        }
+      },
+      "patterns": [
+        {
+          "match": "\\b(?:in|out|celerity|window)\\b",
+          "name": "keyword.other.ports.signet"
+        },
+        {
+          "match": "\\b(?:bits|bool|bus|complex|float|hex|hypercomplex|int|matrix|num|quaternion|range|series|stream|tensor|tessar|text|tuple|vector)::(?:[A-Za-z0-9_]+::)*",
+          "name": "storage.type.signet"
+        },
+        {
+          "include": "#literals"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*\\b",
+          "name": "variable.other.port.signet"
+        }
+      ]
+    },
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "begin": "^\\s*comment\\s*$",
+          "end": "^\\s*end\\s+comment\\s*$",
+          "name": "comment.block.signet"
+        },
+        {
+          "match": "#.*$",
+          "name": "comment.line.number-sign.signet"
+        }
+      ]
+    },
+    "literals": {
+      "patterns": [
+        {
+          "match": "'[^'\\n]*'|\\\"[^\\\"\\n]*\\\"",
+          "name": "string.quoted.signet"
+        },
+        {
+          "match": "\\bhex::(?:0[xX])?[0-9A-Fa-f]+\\b",
+          "name": "constant.numeric.hex.signet"
+        },
+        {
+          "match": "\\bbits::\\d+::[01]+\\b",
+          "name": "constant.numeric.bits.signet"
+        },
+        {
+          "match": "(?<![\\w.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?(?:im|i)\\b",
+          "name": "constant.numeric.complex.signet"
+        },
+        {
+          "match": "(?<![\\w.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?(?![\\w.])",
+          "name": "constant.numeric.signet"
+        },
+        {
+          "match": "\\b(?:true|false|im)\\b",
+          "name": "constant.language.signet"
+        }
+      ]
+    },
+    "code": {
+      "patterns": [
+        {
+          "match": "(?i)\\b(function|subprocess)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.signet"
+            },
+            "2": {
+              "name": "entity.name.function.definition.signet"
+            }
+          }
+        },
+        {
+          "match": "'[^'\\n]*'|\\\"[^\\\"\\n]*\\\"",
+          "name": "string.quoted.signet"
+        },
+        {
+          "match": "(?:\\b[A-Za-z0-9_-]+:)?\\b[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*!",
+          "name": "variable.other.signal.signet"
+        },
+        {
+          "match": "\\b[A-Za-z0-9_-]+:\\$[A-Za-z_]\\w*|\\$(?!sample\\b)[A-Za-z_]\\w*",
+          "name": "variable.parameter.signet"
+        },
+        {
+          "match": "(?:\\b[A-Za-z0-9_-]+:)?\\b[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\.(?:csv|tsv|txt|json|png|jpe?g|gif|svg|dat|bin|h5|mat)\\b",
+          "name": "string.unquoted.path.signet"
+        },
+        {
+          "match": "\\b[A-Za-z0-9_-]+:[A-Za-z_]\\w*\\b",
+          "name": "variable.other.port.signet"
+        },
+        {
+          "include": "#literals"
+        },
+        {
+          "match": "\\bbits::\\d+\\b|\\b(?:bits|bool|bus|complex|float|hex|hypercomplex|int|matrix|num|quaternion|range|series|stream|tensor|tessar|text|tuple|vector)::(?:[A-Za-z0-9_]+::)*",
+          "name": "storage.type.signet"
+        },
+        {
+          "match": "(?:[$@]|\\b)sample(?=\\s*\\()|\\b(?:Im|Re|abs|acos|acosh|ang2quat|arg|argmax|argmin|asin|asinh|atan|atan2|atanh|base|ceil|conj|cos|cosh|cross|dot|excess|exp|floor|freeze|hamming|length|listen|ln|log|map|mat2series|max|mean|melt|min|mod|norm|num2text|peak|power|product|proper|quantize|quat2ang|region|regions|rms|root|round|sample|saturate|series2mat|series2tens|series2tess|signature|sin|sinh|size|sort|std|sum|support|tan|tanh|tens2series|tess2series|text2num|transpose|versor|warp)\\b",
+          "name": "support.function.builtin.signet"
+        },
+        {
+          "match": "\\b(?:complete|failed|broken|running)(?=\\s*\\()",
+          "name": "support.function.builtin.signet"
+        },
+        {
+          "match": "\\b(?:ex|ab|ad)\\b(?=\\s+[\\w$])",
+          "name": "keyword.other.case.signet"
+        },
+        {
+          "match": "\\b(?:and|or|not|xor|belongs|befits)\\b",
+          "name": "keyword.operator.word.signet"
+        },
+        {
+          "match": "\\b(?:demultiplex|interchange|subprocess|multiplex|celerity|function|autorun|comment|connect|lineage|column|elseif|escape|finish|output|return|status|status|within|break|delay|index|merge|route|where|while|echo|else|exit|last|logo|next|plot|sync|then|when|end|for|let|per|run|by|if)\\b",
+          "name": "keyword.control.signet"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()",
+          "name": "entity.name.function.signet"
+        },
+        {
+          "match": "\\b[A-Za-z0-9_-]+(?:\\.[A-Za-z_]\\w*)+\\b",
+          "name": "variable.other.port.signet"
+        },
+        {
+          "match": "\\*\\*|\\\\\\\\|\\.[*/+\\-]|==|/=|<=|>=|<<|>>|[-+*/<>=|&~@‾]",
+          "name": "keyword.operator.signet"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*\\b",
+          "name": "variable.other.signet"
+        }
+      ]
+    }
+  }
+}

@@ -2,8 +2,8 @@
 
 # build.sh:       BUILD A SIGNET 26 BINARY WITH NUITKA (LINUX, --standalone, or --onefile)
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-17
-# VERSION:        26.b.0.1.7.5
+# UPDATED:        2026-12-09
+# VERSION:        26.b.0.1.9.9
 #
 # Needs python3, nuitka (pip install nuitka), patchelf, and a C compiler. Windows: build.ps1.
 # Output: dist/signet-<version>-linux-<arch>.tar.gz, holding signet/signet and its libraries
@@ -30,7 +30,7 @@ BAKED=$(sed -n 's/^VERSION = "\(.*\)".*/\1/p' signet.py)
 rm -rf build "dist/$NAME" "dist/$NAME.tar.gz"
 mkdir -p build dist
 python3 -m nuitka $MODE --assume-yes-for-downloads --remove-output \
-    --include-data-files=VERSION=VERSION \
+    --include-data-files=VERSION=VERSION --nofollow-import-to=plotly \
     --output-dir=build --output-filename=signet signet.py
 mkdir -p "dist/$NAME/signet"
 if [ "$MODE" = --onefile ]; then cp build/signet "dist/$NAME/signet/"; else cp -r build/signet.dist/. "dist/$NAME/signet/"; fi
@@ -39,16 +39,16 @@ BIN="$PWD/dist/$NAME/signet/signet"
 
 # Smoke test: run the binary on a hello module in a scratch folder.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-printf "let hello = 'Hello, world!'\nconnect(hello, message.input)\nrun(message)\necho(message.output.sig)\n" > "$T/hello.signet"
+printf "let hello = 'Hello, world!'\nconnect(hello, message.input)\nrun(message)\necho(message.output!)\n" > "$T/hello.signet"
 printf 'echo(input)\noutput(output, input)\n' > "$T/message.signet"
 cd "$T"
 "$BIN" --version | grep -q "$VERSION"
 "$BIN" hello.signet --check | grep -q ok
-"$BIN" hello.signet | grep -q 'message.output.sig = "Hello, world!"'
+"$BIN" hello.signet | grep -q 'message.output! = "Hello, world!"'
 "$BIN" --export-helpers helpers >/dev/null && [ -f helpers/signet/__init__.py ]
 rm message.signet
 printf 'from signet import signals\nprint(signals.input)\nsignals.output = signals.input\n' > message.py
-"$BIN" hello.signet | grep -q 'message.output.sig = "Hello, world!"'
+"$BIN" hello.signet | grep -q 'message.output! = "Hello, world!"'
 echo "smoke test: ok"
 
 cd "$OLDPWD"

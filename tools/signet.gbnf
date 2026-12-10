@@ -1,0 +1,188 @@
+# signet.gbnf:    SIGNET GRAMMAR, FOR CONSTRAINED GENERATION
+# AUTHOR:         DANIEL DESAI
+# UPDATED:        2026-12-09
+# VERSION:        26.b.0.1.9.9
+#
+# Signet code as GBNF, the grammar format llama.cpp and similar tools use to keep a model to valid
+# syntax: wiring (.sg), and programs in Signet, a module's own code (.sg, .signet) with its port line,
+# output() and functions. It follows signet.py's parser (_LineParser), line by line and block by block.
+# It's looser than Signet in what only Signet's checks catch: it can't keep a name off the reserved
+# words, see whether a variable is declared, or tell which functions take a function name. Signet
+# itself has the last word: `signet --check file.sg`.
+#
+# root is a whole file, each line ending in a newline. A module's port line in another language
+# (// signet: in ... in C) is port-line below: make it the root to generate one.
+
+root ::= top-item*
+
+# ---- Lines and blocks ----
+
+top-item  ::= item | function-block | subprocess-block | sp top-stmt line-end
+            | sig-port-line | port-block            # a program's ports: what it reads by name and writes with output()
+item      ::= blank | comment-block | where-block | sp stmt line-end | if-block | when-block | for-block
+body      ::= (blank | comment-block | sp stmt line-end | if-block | when-block | for-block)*
+fbody     ::= (item)*                          # a function or subprocess may also declare with let
+
+blank     ::= sp comment? "\n"
+line-end  ::= sp comment? "\n"
+comment   ::= "#" [^\n]*
+comment-block ::= sp "comment" line-end ([^\n]* "\n")* sp "end" ws1 "comment" line-end
+
+if-block  ::= sp "if" ws1 expr then? line-end body
+              (sp "elseif" ws1 expr then? line-end body)*
+              (sp "else" line-end body)?
+              sp "end" ws1 "if" line-end
+then      ::= ws1 "then"
+
+when-block ::= sp "when" ws1 expr (ws1 deadline (ws1 deadline)?)? then? line-end body sp "end" ws1 "when" line-end
+deadline  ::= ("within" | "by") ws1 expr       # seconds: within from now, by from the start
+
+for-block ::= sp "for" ws1 name sp "=" sp expr sp ":" sp expr (sp ":" sp expr)? line-end body sp "next" ws1 name line-end
+
+function-block   ::= sp "function" ws1 name sp params line-end fbody sp "end" ws1 "function" line-end
+subprocess-block ::= sp "subprocess" ws1 name sp params line-end fbody sp "end" ws1 "subprocess" line-end
+params    ::= "(" sp (param-decl (sp "," sp param-decl)*)? sp ")"
+param-decl ::= type? sp name
+
+# where NAME = value, and indented NAME = value lines after it (a blank line ends them)
+where-block ::= sp "where" ws1 decl line-end ([ \t]+ decl line-end)*
+decl      ::= (type sp)? name sp "=" sp expr
+
+# ---- Statements ----
+
+top-stmt  ::= celerity-stmt | fshort         # only at the top, outside any block
+stmt      ::= let-stmt | connect-stmt | route-stmt | output-stmt | echo-stmt | run-stmt | sync-stmt
+            | lineage-stmt | plot-stmt | logo-stmt | delay-stmt | escape-stmt | index-stmt | return-stmt | set-stmt | call-stmt
+            | "finish" | "break"
+
+let-stmt     ::= "let" ws1 decl
+set-stmt     ::= name sp "=" sp expr
+fshort       ::= name sp params sp "=" sp expr          # f(x) = x * 2
+call-stmt    ::= name sp args
+
+connect-stmt ::= "connect" sp "(" sp (expr sp "," sp target | "ad" ws1 target sp "," sp ("ex" | "ab") ws1 unary) sp ")"
+route-stmt   ::= "route" sp "(" sp expr sp "," sp "exit" sp "," sp "[" sp target (sp "," sp target)* sp "]" sp ")"
+               | "route" sp "(" sp signal sp "," sp "merge" sp "," sp "[" sp expr (sp "," sp expr)* sp "]" sp ")"
+target       ::= ("ad" ws1)? (type sp)? (module "." name | point ":" name | point-expr ":" name)
+point-expr   ::= name (sp "[" sp index sp "]")+ | "(" sp expr sp ")"
+
+output-stmt  ::= "output" sp "(" sp (type sp)? name sp "," sp expr sp ")"
+echo-stmt    ::= "echo" sp "(" sp expr (sp "," sp expr)* sp ")"
+run-stmt     ::= "run" sp "(" sp point-arg sp ")"     # a module, or a Starfire test point
+sync-stmt    ::= "sync" sp "(" sp module "." name "!" sp ")"    # just before its connect or route
+celerity-stmt ::= "celerity" sp "(" sp (module sp "," sp)? number sp ")"
+lineage-stmt ::= "lineage" sp "(" sp signal sp ")"
+plot-stmt    ::= "plot" sp "(" sp expr (sp "," sp expr)? (sp "," sp plot-opts)? sp ")"    # wiring and Signals boxes only
+plot-opts    ::= "[" sp plot-opt (sp "," sp plot-opt)* sp "]"
+plot-opt     ::= "title" sp "=" sp string | "label" sp "=" sp string | "units" sp "=" sp string
+               | "style" sp "=" sp quote ("auto" | "3D" | "line" | "scatter" | "xy" | "heat" | "mesh") quote
+               | "panel" sp "=" sp quote ("L" | "R") quote
+               | "theme" sp "=" sp quote ("Dark" | "B/W" | "Retro" | "NVIS") quote
+quote        ::= "'" | "\""
+logo-stmt    ::= "logo" sp "(" sp (string (sp "," sp expr)?)? sp ")"    # logo(), logo('mark.png', 1024)
+delay-stmt   ::= "delay" sp "(" sp expr sp ")"
+escape-stmt  ::= "escape" sp "(" sp point-arg (sp "," sp expr)? sp ")"
+index-stmt   ::= "index" sp "(" sp expr sp ")"
+return-stmt  ::= "return" (ws1 expr)?
+point-arg    ::= point | expr
+
+# ---- Expressions, loosest first ----
+
+expr      ::= and-expr (ws1 "or" ws1 and-expr)*
+and-expr  ::= not-expr (ws1 "and" ws1 not-expr)*
+not-expr  ::= "not" ws1 not-expr | compare
+compare   ::= bit-or (ws1 ("belongs" | "befits") ws1 bit-or | sp cmp-op sp bit-or)?
+cmp-op    ::= "==" | "/=" | "<=" | ">=" | "<" | ">"
+bit-or    ::= bit-xor (sp "|" sp bit-xor)*
+bit-xor   ::= bit-and (ws1 "xor" ws1 bit-and)*
+bit-and   ::= shift (sp "&" sp shift)*
+shift     ::= sum (sp ("<<" | ">>") sp sum)*
+sum       ::= product (sp ("+" | "-" | ".+" | ".-") sp product)*
+product   ::= unary (sp ("*" | "/" | ".*" | "./") sp unary)*
+unary     ::= ("ex" | "ab" | "ad") ws1 unary          # elative, ablative, allative case markers
+            | "-" sp unary | "~" sp unary
+            | type sp unary                            # a cast: int::x, vector::float::v
+            | postfix
+postfix   ::= primary (sp "[" sp index sp "]" | ":" (param | file))* "‾"* (sp ("**" | "\\\\") sp unary)?
+primary   ::= "|" sp sum sp "|"                        # |z|, the absolute value
+            | ">" sp sum sp "<"                        # >z<, the argument
+            | atom
+
+index     ::= index-one (sp "," sp index-one)*
+index-one ::= ":" | index-end (sp ":" sp index-end)?
+index-end ::= "last" (sp "-" sp product)? | expr
+
+atom      ::= call | sample | listen | state | column | mux | demux
+            | string | imag | number | hex-lit | bits-lit | range | vector | quaternion | "(" sp expr sp ")"
+            | signal | pparam | param | file | "true" | "false" | "im" | "autorun" | name
+
+call      ::= (builtin | name) sp args
+args      ::= "(" sp (expr (sp "," sp expr)*)? sp ")"
+sample    ::= ("$" | "@")? "sample" sp args           # [t, value]; $ its value; @ its t
+listen    ::= "listen" sp "(" sp (type (sp "," sp expr)? | expr)? sp ")"
+state     ::= ("complete" | "failed" | "broken" | "running") sp "(" sp point-arg sp ")"
+column    ::= "column" sp "(" sp expr sp "," sp name sp ")"
+mux       ::= "multiplex" sp "(" sp (signal | name) (sp "," sp (signal | name))* sp ")"
+demux     ::= "demultiplex" sp "(" sp name ("." name)+ sp ")"   # bus.field, the field without !
+
+range     ::= "{" sp expr (sp "," sp expr)? sp "}"    # {lo, hi}; {v} for a vector of two
+vector    ::= "[" sp (expr (sp ("," | ";") sp expr)* (sp ";")?)? sp "]"    # ; ends a row: [1, 2; 3, 4]
+quaternion ::= "(" sp expr sp "," sp expr sp "," sp expr sp "," sp expr sp ")"    # (w, x, y, z)
+
+# ---- Signals, files and parameters ----
+
+signal    ::= (point ":")? seg ("." seg)* "!"              # messenger.output!, 10:emit.value!, TC-002-10:watts!
+file      ::= (point ":")? seg ("." seg)* "." ext            # data.csv, 10:hotfire.txt, gain.x (a module input)
+ext       ::= [A-Za-z0-9_-]* [A-Za-z] [A-Za-z0-9_-]*
+param     ::= "$" name                                    # a Starfire point parameter
+pparam    ::= point ":$" name                              # another point's
+module    ::= [A-Za-z0-9_-]+
+point     ::= [A-Za-z0-9_-]+                               # 10, or TC-002-10 on another card
+seg       ::= [A-Za-z0-9_-]+
+
+# ---- Types and literals ----
+
+type      ::= type-word "::" (word "::")* | "bits::" [0-9]+ (ws1 | "::")?
+type-word ::= "int" | "float" | "num" | "bool" | "text" | "complex" | "hypercomplex" | "quaternion"
+            | "vector" | "series" | "stream" | "bus" | "tuple" | "range" | "hex" | "bits"
+            | "matrix" | "tensor" | "tessar"
+word      ::= [A-Za-z0-9_]+                                # a domain such as time, or a file extension
+hex-lit   ::= "hex::" ("0x" | "0X")? [0-9A-Fa-f]+
+bits-lit  ::= "bits::" [0-9]+ "::" [01]+
+number    ::= ([0-9]+ ("." [0-9]*)? | "." [0-9]+) ([eE] [+-]? [0-9]+)?
+imag      ::= number ("im" | "i")
+string    ::= "'" [^'\n]* "'" | "\"" [^"\n]* "\""
+name      ::= [A-Za-z_] [A-Za-z0-9_]*
+
+builtin   ::= "abs" | "arg" | "conj" | "Re" | "Im" | "power" | "root"
+            | "exp" | "ln" | "log" | "floor" | "ceil" | "round" | "mod"
+            | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2"
+            | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh"
+            | "argmax" | "argmin" | "max" | "min" | "mean" | "std" | "rms" | "sum" | "product"
+            | "norm" | "dot" | "cross" | "length" | "size" | "sort" | "transpose"
+            | "map" | "warp" | "saturate" | "excess" | "quantize" | "hamming" | "base"
+            | "text2num" | "num2text" | "versor" | "quat2ang" | "ang2quat"
+            | "freeze" | "melt" | "proper"
+            | "peak" | "support" | "signature" | "regions" | "region"
+            | "series2mat" | "mat2series" | "series2tens" | "tens2series" | "series2tess" | "tess2series"
+
+sp        ::= [ \t]*
+ws1       ::= [ \t]+
+
+# ---- A module's ports ----
+# A program in Signet declares them in a # comment, or bare in a comment block, where a line ending in a
+# comma goes on to the next: its inputs are then names it reads, its outputs what output() writes.
+
+sig-port-line ::= sp "#" sp "signet:" sp port-items line-end
+port-block    ::= sp "comment" line-end (sp "signet:" sp port-items sp ("," line-end sp port-items sp)* "\n" | [^\n]* "\n")*
+                  sp "end" ws1 "comment" line-end
+port-items    ::= port-item (sp "," sp port-item)*
+
+# In the module's own language's comment: # signet: in float::volts, in float::gain = 2.0, out float::watts
+# (// in C, C++, Rust and assembly; -- in Ada and Haskell; ! in Fortran)
+
+port-line ::= sp ("#" | "//" | "--" | "!") sp "signet:" sp port-items sp "#"? sp "\n"    # ALGOL 68 closes with #
+port-item ::= "in" ws1 (type)? name (sp "=" sp [^,\n]+)?
+            | "out" ws1 (type)? name
+            | "celerity" ws1 number
+            | "window" ws1 [0-9]+

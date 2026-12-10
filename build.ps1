@@ -1,7 +1,7 @@
 # build.ps1:      BUILD A SIGNET 26 BINARY WITH NUITKA (WINDOWS, --standalone, or -OneFile), AND ITS INSTALLER
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-29
-# VERSION:        26.b.0.1.8.3
+# UPDATED:        2026-12-09
+# VERSION:        26.b.0.1.9.9
 #
 # Needs Python 3 and nuitka (python -m pip install nuitka); Nuitka downloads MinGW64 if no C compiler is found.
 # Output: dist\signet-<version>-windows-<arch>.zip, holding signet\signet.exe and its libraries
@@ -33,7 +33,7 @@ if ($OneFile) { $mode = '--onefile'; $name = "$name-onefile" }
 Remove-Item -Recurse -Force build, "dist\$name", "dist\$name.zip" -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force build, "dist\$name\signet" | Out-Null
 & $py -m nuitka $mode --assume-yes-for-downloads --remove-output `
-    --include-data-files=VERSION=VERSION `
+    --include-data-files=VERSION=VERSION --nofollow-import-to=plotly `
     --output-dir=build --output-filename=signet.exe signet.py
 Need ($LASTEXITCODE -eq 0) 'nuitka failed'
 if ($OneFile) { Copy-Item build\signet.exe "dist\$name\signet\" }
@@ -47,16 +47,16 @@ New-Item -ItemType Directory $t | Out-Null
 Push-Location $t
 try {
     function Run([string[]]$a) { $ErrorActionPreference = 'Continue'; $o = & $bin @a 2>&1 | Out-String;Need ($LASTEXITCODE -eq 0) "signet $a failed: $o"; $o }
-    Set-Content -Encoding ascii hello.signet "let hello = 'Hello, world!'`nconnect(hello, message.input)`nrun(message)`necho(message.output.sig)"
+    Set-Content -Encoding ascii hello.signet "let hello = 'Hello, world!'`nconnect(hello, message.input)`nrun(message)`necho(message.output!)"
     Set-Content -Encoding ascii message.signet "echo(input)`noutput(output, input)"
     Need ((Run '--version') -match [regex]::Escape($version)) 'wrong --version'
     Need ((Run 'hello.signet', '--check') -match 'ok') '--check failed'
-    Need ((Run 'hello.signet') -match 'message.output.sig = "Hello, world!"') 'Signet module failed'
+    Need ((Run 'hello.signet') -match 'message.output! = "Hello, world!"') 'Signet module failed'
     Run '--export-helpers', 'helpers' | Out-Null
     Need (Test-Path helpers\signet\__init__.py) '--export-helpers failed'
     Remove-Item message.signet
     Set-Content -Encoding ascii message.py "from signet import signals`nprint(signals.input)`nsignals.output = signals.input"
-    Need ((Run 'hello.signet') -match 'message.output.sig = "Hello, world!"') 'Python module failed'
+    Need ((Run 'hello.signet') -match 'message.output! = "Hello, world!"') 'Python module failed'
     Write-Output 'smoke test: ok'
 } finally { Pop-Location; Remove-Item -Recurse -Force $t -ErrorAction SilentlyContinue }
 

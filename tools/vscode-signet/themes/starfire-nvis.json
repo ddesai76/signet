@@ -1,0 +1,163 @@
+{
+  "name": "Starfire NVIS",
+  "type": "dark",
+  "semanticHighlighting": false,
+  "colors": {
+    "editor.background": "#0B0A0C",
+    "editor.foreground": "#39FF14",
+    "editorCursor.foreground": "#39FF14",
+    "editor.lineHighlightBackground": "#0B0A0C",
+    "editor.selectionBackground": "#39FF1440",
+    "editorLineNumber.foreground": "#39FF1480",
+    "editorLineNumber.activeForeground": "#39FF14",
+    "editorIndentGuide.background1": "#39FF1440",
+    "editorWhitespace.foreground": "#39FF1460",
+    "editorError.foreground": "#39FF14",
+    "editorWarning.foreground": "#39FF14",
+    "foreground": "#39FF14",
+    "focusBorder": "#39FF14",
+    "widget.border": "#39FF14",
+    "sideBar.background": "#0B0A0C",
+    "sideBar.foreground": "#39FF14",
+    "sideBarSectionHeader.background": "#0B0A0C",
+    "activityBar.background": "#0B0A0C",
+    "activityBar.foreground": "#39FF14",
+    "activityBarBadge.background": "#39FF14",
+    "activityBarBadge.foreground": "#0B0A0C",
+    "titleBar.activeBackground": "#0B0A0C",
+    "titleBar.activeForeground": "#39FF14",
+    "statusBar.background": "#0B0A0C",
+    "statusBar.foreground": "#39FF14",
+    "statusBar.border": "#39FF14",
+    "tab.activeBackground": "#0B0A0C",
+    "tab.inactiveBackground": "#0B0A0C",
+    "tab.activeForeground": "#39FF14",
+    "tab.inactiveForeground": "#39FF1499",
+    "tab.border": "#39FF14",
+    "tab.activeBorderTop": "#39FF14",
+    "editorGroupHeader.tabsBackground": "#0B0A0C",
+    "panel.background": "#0B0A0C",
+    "panel.border": "#39FF14",
+    "terminal.background": "#0B0A0C",
+    "terminal.foreground": "#39FF14",
+    "input.background": "#0B0A0C",
+    "input.border": "#39FF14",
+    "button.background": "#39FF14",
+    "button.foreground": "#0B0A0C",
+    "list.activeSelectionBackground": "#39FF1440",
+    "list.hoverBackground": "#39FF1420",
+    "badge.background": "#39FF14",
+    "badge.foreground": "#0B0A0C",
+    "scrollbarSlider.background": "#39FF1460",
+    "dropdown.background": "#0B0A0C"
+  },
+  "tokenColors": [
+    {
+      "scope": [
+        "comment",
+        "punctuation.definition.comment"
+      ],
+      "settings": {
+        "foreground": "#39FF14",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "keyword",
+        "keyword.control",
+        "keyword.other",
+        "storage.modifier",
+        "support.function",
+        "support.function.builtin"
+      ],
+      "settings": {
+        "foreground": "#39FF14",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "scope": [
+        "keyword.operator",
+        "punctuation"
+      ],
+      "settings": {
+        "foreground": "#39FF14"
+      }
+    },
+    {
+      "scope": [
+        "storage.type",
+        "entity.name.type",
+        "support.type"
+      ],
+      "settings": {
+        "foreground": "#39FF14",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "variable",
+        "entity.name.function",
+        "variable.other.port"
+      ],
+      "settings": {
+        "foreground": "#39FF14"
+      }
+    },
+    {
+      "scope": [
+        "variable.other.signal"
+      ],
+      "settings": {
+        "foreground": "#39FF14",
+        "fontStyle": "underline"
+      }
+    },
+    {
+      "scope": [
+        "variable.parameter"
+      ],
+      "settings": {
+        "foreground": "#39FF14",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "string.unquoted.path"
+      ],
+      "settings": {
+        "foreground": "#39FF14",
+        "fontStyle": "underline"
+      }
+    },
+    {
+      "scope": [
+        "constant",
+        "constant.numeric",
+        "constant.language"
+      ],
+      "settings": {
+        "foreground": "#39FF14"
+      }
+    },
+    {
+      "scope": [
+        "string"
+      ],
+      "settings": {
+        "foreground": "#39FF14"
+      }
+    },
+    {
+      "scope": [
+        "meta.ports"
+      ],
+      "settings": {
+        "foreground": "#39FF14"
+      }
+    }
+  ]
+}

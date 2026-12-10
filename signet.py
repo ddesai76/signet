@@ -2,8 +2,8 @@
 
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-06
-# VERSION:        26.b.0.1.9.8
+# UPDATED:        2026-12-10
+# VERSION:        26.b.0.1.9.9
 #
 
 """
@@ -22,7 +22,9 @@ C++, Rust, Ada, Fortran or Haskell is built by Signet itself (build_module), and
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import importlib
 import itertools
 import json
 import cmath
@@ -33,18 +35,20 @@ import platform
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 from collections import namedtuple
 import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.9.8"
-UPDATED = "2026-12-06"
+VERSION = "26.b.0.1.9.9"
+UPDATED = "2026-12-10"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
 
@@ -70,14 +74,16 @@ _KEYWORDS = {"let", "where", "connect", "if", "then", "else", "end", "and", "or"
              "when", "within", "by", "finish", "delay", "escape", "complete", "failed", "broken",
              "running", "column", "autorun", "for", "next", "index", "route", "exit", "merge", "interchange", "output",
              "function", "subprocess", "return", "in", "belongs", "befits", "comment", "xor", "lineage", "ex", "ab", "ad",
-             "elseif", "while", "per", "last", "celerity", "sync", "status"}    # while and per are reserved for a future version
-_NEWLY_RESERVED = {"celerity", "sync", "status"}      # names until 26.b.0.1.9.7
+             "elseif", "while", "per", "last", "celerity", "sync", "status", "plot", "logo"}    # while and per are reserved for a future version
+_NEWLY_RESERVED = {"celerity", "sync", "status", "plot", "logo"}      # names until 26.b.0.1.9.7 (plot, logo: 26.b.0.1.9.9)
+_PLOT_OPTIONS = {"title": None, "style": ("auto", "3D", "line", "scatter", "xy", "heat", "mesh"), "panel": ("L", "R"),
+                 "theme": ("Dark", "B/W", "Retro", "NVIS"), "label": None, "units": None}
 _MAX_NEST = 32                  # deepest vector of vectors that can be written
 _TYPE_WORDS = {"int", "float", "real", "num", "bool", "text", "complex", "vector", "series", "bus", "hex", "stream", "tuple",
                "range", "bits", "fixed", "quaternion", "units", "hypercomplex", "tessar", "matrix", "tensor"}      # fixed and units are reserved for a future version
 _RANK_WORD = {2: "matrix", 3: "tensor", 4: "tessar"}      # a named array, by its number of axes
 _WORD_RANK = {w: r for r, w in _RANK_WORD.items()}
-_RESERVED_PORTS = {"write", "series", "stream", "sta", "lta", "lle", "lla", "status"}    # point:status! is a test point's status
+_RESERVED_PORTS = {"write", "series", "stream", "status"}    # point:status! is a test point's status
 _AFFIX = {"sta": "ex", "lta": "ab", "lle": "ad"}      # Finnish case endings and the Latin prefixes they stand for
 _SIG_TOKEN = re.compile(r"""
    (?P<ws>\s+)
@@ -172,10 +178,6 @@ def _code_part(text: str) -> str:
 
 
 def _sig_tokens(text: str, line: int) -> list:
-    return _case_tokens(_bare_tokens(text, line), line)
-
-
-def _bare_tokens(text: str, line: int) -> list:
     out, i = [], 0
     while i < len(text):
         m = _SIG_TOKEN.match(text, i)
@@ -186,59 +188,38 @@ def _bare_tokens(text: str, line: int) -> list:
         if kind in ("ws", "comment"):
             continue
         if kind == "bang":              # name! is name.sig
+            if text[i:i + 1] == "=":
+                raise SignalError(line, "not equal is /=")
             if not out or out[-1][0] not in ("name", "path", "ref") or text[m.start() - 1:m.start()].isspace():
-                raise SignalError(line, "! stands for .sig and goes straight after a Signal's name, as in messenger.output!")
+                raise SignalError(line, "! goes straight after a Signal's name, as in messenger.output!")
             k, t = out.pop()
             out.append(("ref" if k == "ref" else "path", t + ".sig"))
             continue
+        if kind in ("path", "ref") and tok.endswith(".sig"):
+            raise SignalError(line, f"write {_bang(tok)} (.sig is the file name)")
+        if kind == "type" and "real" in tok.split("::"):
+            raise SignalError(line, "real is float: write float::")
+        if kind == "name" and tok != tok.lower() and tok.lower() in _KEYWORDS:
+            raise SignalError(line, f"keywords are lower case: {tok.lower()}")
         out.append((kind, tok))
-    return out
-
-
-def _case_tokens(toks: list, line: int) -> list:
-    """messenger.output.sta.sig, response.lle.input, $volts.lta: a case ending becomes the Latin prefix
-    before the name (ex, ad, ab), so both spellings parse the same."""
-    out = []
-    for kind, tok in toks:
+    for kind, tok in out:
         if kind in ("path", "ref", "param") and re.search(r"\.(?:sta|lta|lle)(?![A-Za-z0-9_])", tok):
-            head, sep, rest = tok.rpartition(":") if kind == "ref" else ("", "", tok)
-            parts = rest.split(".")
-            found = [p for p in parts[1:] if p in _AFFIX]
-            if len(found) > 1:
-                raise SignalError(line, f"{tok} has more than one case ending")
-            parts.remove(found[0])
-            rest = ".".join(parts)
-            if out and out[-1][0] == "name" and out[-1][1].lower() in ("ex", "ab", "ad"):
-                raise SignalError(line, f"{tok} has a case ending and a prefix: use one")
-            out.append(("name", _AFFIX[found[0]]))
-            tok = head + sep + rest
-            if kind == "path" and "." not in rest:
-                kind = "name"
-        out.append((kind, tok))
+            _case_ending(tok, line)
     return out
 
 
-def affix_warnings(code: str) -> list:
-    """Each Finnish case ending in the code (.sta, .lta, .lle), deprecated from 26.b.0.1.9.7, as
-    "line N: warning: ...", naming the Latin prefix to write instead."""
-    out = []
-    for n, text in enumerate(str(code or "").splitlines(), 1):
-        try:
-            toks = _bare_tokens(text, n)
-        except SignalError:
-            continue                    # the parser says why
-        for kind, tok in toks:
-            if kind not in ("path", "ref", "param") or not re.search(r"\.(?:sta|lta|lle)(?![A-Za-z0-9_])", tok):
-                continue
-            head, sep, rest = tok.rpartition(":") if kind == "ref" else ("", "", tok)
-            parts = rest.split(".")
-            found = [p for p in parts[1:] if p in _AFFIX]
-            if len(found) != 1:
-                continue
-            parts.remove(found[0])
-            out.append(f"line {n}: warning: {_bang(tok)}: case endings are deprecated; write "
-                       f"{_AFFIX[found[0]]} {_bang(head + sep + '.'.join(parts))}")
-    return out
+def _case_ending(tok: str, line: int):
+    """The Finnish case endings (.sta, .lta, .lle), removed in 26.b.0.1.9.9: an ending before a port or the
+    .sig stops, naming the Latin prefix. x.sta! alone is module x's port sta."""
+    head, sep, rest = tok.rpartition(":") if ":" in tok else ("", "", tok)
+    parts = rest.split(".")
+    names = parts[:-1] if parts[-1] == "sig" else parts
+    found = [k for k, p in enumerate(names) if k and p in _AFFIX]
+    if tok.startswith("$") or any(k < len(names) - 1 or len(names) > 2 for k in found):
+        k = found[0] if found else len(names) - 1
+        prefix = _AFFIX[parts[k]]
+        parts.pop(k)
+        raise SignalError(line, f"case endings are gone: write {prefix} {_bang(head + sep + '.'.join(parts))}")
 
 
 class _LineParser:
@@ -281,6 +262,33 @@ class _LineParser:
         if kind != "name" or text.lower() in _KEYWORDS or text in _TYPE_WORDS:
             raise self.err(f"expected {what}, got {text!r}" if text else f"expected {what}")
         return text
+
+    def plot_options(self):
+        """[name='value', ...] after plot's values: {name: value}, checked against _PLOT_OPTIONS."""
+        self.expect_op("[")
+        out = {}
+        while True:
+            kind, name = self.take()
+            if kind != "name" or name not in _PLOT_OPTIONS:
+                raise self.err(f"plot has no option {name} ({', '.join(_PLOT_OPTIONS)})")
+            if name in out:
+                raise self.err(f"plot has {name} twice")
+            self.expect_op("=")
+            kind, text = self.take()
+            if kind != "string":
+                raise self.err(f"plot's {name} is a text, such as {name}='...'")
+            v, allowed = text[1:-1], _PLOT_OPTIONS[name]
+            if allowed:
+                hit = [a for a in allowed + (("Garnet",) if name == "theme" else ()) if a.lower() == v.lower()]
+                if not hit:
+                    raise self.err(f"plot's {name} is one of {', '.join(allowed)}, not {v!r}")
+                v = hit[0]
+            out[name] = v
+            if self.peek() != ("op", ","):
+                break
+            self.take()
+        self.expect_op("]")
+        return out
 
     def point(self):
         """A point: a number or name as written, or ("pexpr", expr) such as test_points[k]."""
@@ -335,7 +343,7 @@ class _LineParser:
         given = n[0] in ("param", "pparam", "num", "imag", "str", "bool", "bits", "hexraw", "vec", "quat", "range", "torange") \
             or n[0] in ("ref", "pref") and not sig
         if word == "ex" and not sig:
-            raise self.err("ex marks a Signal (the elative, out of): such as ex messenger.output.sig")
+            raise self.err("ex marks a Signal (the elative, out of): such as ex messenger.output!")
         if word == "ab" and not given:
             raise self.err("ab marks a parameter, a file or a value written in the code (the ablative, from)" +
                            (": a Signal takes ex" if sig else ""))
@@ -359,6 +367,8 @@ class _LineParser:
             if len(parts) != 2 or not _STEM.match(parts[0]) or not _PARAM_NAME.match(parts[1]):
                 raise self.err(f"expected an input, module.port or point:port, got {text!r}")
             mod, port = parts
+            if mod in ("plot", "logo"):
+                raise self.err(f"{mod} is reserved: rename the module, such as chart")
         elif (kind == "name" and self.peek(1) == ("op", "[") and text.lower() not in _KEYWORDS) or (kind, text) == ("op", "("):
             a = self.atom()
             while self.peek() == ("op", "["):
@@ -480,7 +490,7 @@ class _LineParser:
             self.expect_op("]")
             self.expect_op(")")
             if mode == "merge" and not (src[0] == "ref" and src[1].endswith(".sig")):
-                raise self.err("merge needs a live signal first, such as route(20:voltage.sig, merge, [30:voltage.sig])")
+                raise self.err("merge needs a live signal first, such as route(20:voltage!, merge, [30:voltage!])")
             node = ("route", self.line, mode, src, items)
         elif self.kw("output"):
             self.take()
@@ -506,7 +516,7 @@ class _LineParser:
             self.expect_op("(")
             kind, text = self.take()
             if kind not in ("ref", "path") or not text.endswith(".sig"):
-                raise self.err("lineage takes a Signal, such as lineage(report.pass.sig)")
+                raise self.err("lineage takes a Signal, such as lineage(report.pass!)")
             self.expect_op(")")
             node = ("lineage", self.line, text)
         elif self.kw("celerity") and self.peek(1) == ("op", "("):     # celerity(1000), or celerity(gain, 50) for one module
@@ -562,6 +572,8 @@ class _LineParser:
             node = ("escape", self.line, point, seconds)
         elif self.kw("else"):
             self.take()
+            if self.kw("if"):
+                raise self.err("write elseif")
             node = ("else", self.line)
         elif self.kw("end"):
             self.take()
@@ -574,6 +586,34 @@ class _LineParser:
         elif self.kw("break"):
             self.take()
             node = ("break", self.line)
+        elif self.kw("logo") and self.peek(1) == ("op", "("):          # logo(), logo('mark.png'), logo('mark.png', 1024)
+            self.take()
+            self.expect_op("(")
+            args = []
+            while self.peek() != ("op", ")") and len(args) < 2:
+                args.append(self.expr())
+                if self.peek() == ("op", ","):
+                    self.take()
+            self.expect_op(")")
+            node = ("logo", self.line, args)
+        elif self.kw("plot") and self.peek(1) == ("op", "("):          # plot(a [, b] [, [title='...', ...]])
+            self.take()
+            self.expect_op("(")
+            args, opts = [], {}
+            while True:
+                if self.peek() == ("op", "[") and self.peek(1)[0] == "name" and self.peek(2) == ("op", "="):
+                    opts = self.plot_options()
+                    break
+                if len(args) == 2:
+                    raise self.err("plot takes one or two values, then an option list")
+                args.append(self.expr())
+                if self.peek() != ("op", ","):
+                    break
+                self.take()
+            self.expect_op(")")
+            if not args:
+                raise self.err("plot takes one or two values, such as plot(20:x!)")
+            node = ("plot", self.line, args, opts)
         elif self.kw("echo"):
             self.take()
             self.expect_op("(")
@@ -927,7 +967,7 @@ class _LineParser:
                 k, t = self.peek()
                 a = self.atom()
                 if a[0] == "ref" and t.endswith(".sig"):
-                    fields.append((t.split(":", 1)[-1], a))
+                    fields.append((t.split(":", 1)[-1][:-4], a))     # sensor.watts! is field sensor.watts
                 elif a[0] == "name":
                     fields.append((t, a))
                 else:
@@ -942,6 +982,8 @@ class _LineParser:
             self.expect_op("(")
             k, t = self.take()
             bus, _, fld = (t or "").partition(".")
+            if k == "path" and fld.endswith(".sig"):
+                raise self.err(f"a bus field is {t[:-4]}, without !")
             if k != "path" or not _PARAM_NAME.match(bus) or not fld:
                 raise self.err("expected demultiplex(bus.field)")
             self.expect_op(")")
@@ -959,7 +1001,10 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
     errors, flat = [], []
     in_where, cblock = False, 0                      # cblock: the line a comment block opened on
     for n, text in enumerate(str(code or "").splitlines(), 1):
-        word = " ".join(_code_part(text).split()).lower()
+        raw = " ".join(_code_part(text).split())
+        word = raw.lower()
+        if word in ("comment", "end comment") and raw != word and (not cblock or word == "end comment"):
+            errors.append(f"line {n}: keywords are lower case: {word}")
         if cblock:
             cblock = 0 if word == "end comment" else cblock
             continue
@@ -1078,7 +1123,7 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
         funcs.update(known.get("funcs", {}))
     scope = {"kind": None, "locals": None, "name": None}
     banned = {"connect": "connect", "route": "route", "run": "run", "when": "when", "finish": "finish", "delay": "delay",
-              "escape": "escape", "echo": "echo", "break": "break", "setindex": "index", "output": "output", "lineage": "lineage",
+              "escape": "escape", "echo": "echo", "break": "break", "setindex": "index", "output": "output", "lineage": "lineage", "plot": "plot", "logo": "logo",
               "callstmt": "a subprocess call", "sync": "sync"}
     unpure = {"ref": "signals and files", "pref": "signals and files", "param": "parameters", "pparam": "parameters",
               "column": "files", "state": "run states", "autorun": "AUTORUN", "listen": "answers"}
@@ -1187,7 +1232,7 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
                 names.pop(nd[2], None)
                 if scope["locals"] is not None:
                     scope["locals"].discard(nd[2])
-            elif nd[0] == "echo":
+            elif nd[0] in ("echo", "plot", "logo"):
                 for a in nd[2]:
                     check(a, nd[1])
             elif nd[0] == "delay":
@@ -1624,6 +1669,35 @@ _GRID_MAKE = {"series2mat": 2, "series2tens": 3, "series2tess": 4}      # a name
 _GRID_SPLIT = {"mat2series": 2, "tens2series": 3, "tess2series": 4}     # a series out of one
 
 
+def _line_peak(name, args, line, ctx) -> _SV:
+    """peak and support on a series (along its domain) or a vector (along its index): peak, the strongest value's
+    coordinate; support, [lo, hi], how far the occupied values reach (a series' out to their edges, as a named array's)."""
+    v = args[0].value
+    if isinstance(v, dict):
+        dom, vals = v["domain"], v["values"]
+        if isinstance(vals, dict):
+            if "re" not in vals:
+                raise SignalError(line, f"{name} takes a float or complex series, not a quaternion one")
+            vals = [complex(a, b) for a, b in zip(vals["re"], vals["im"])]
+        x = v.get("x") or [v["start"] + k * v["step"] for k in range(len(vals))]
+    elif isinstance(v, list) and all(e is None or isinstance(e, (int, float, complex)) for e in v):
+        dom, vals = "index", v
+        x = [k + (ctx or {}).get("first", 0) for k in range(len(v))]
+    else:
+        raise SignalError(line, f"{name} takes a series, a vector of numbers, a matrix, tensor or tessar, got {_show_type(args[0])}")
+    if len(args) == 2 and (args[1].file or args[1].value != dom):
+        raise SignalError(line, f"{name}: this {'series' if dom != 'index' else 'vector'} has one axis, {dom}")
+    held = [k for k, c in enumerate(vals) if _strength(c) >= 0]
+    if name == "peak":
+        at = x[max(held, key=lambda k: _strength(vals[k]))] if held else None
+        return _SV(at, "int") if dom == "index" and held else _SV(None if at is None else float(at), "float")
+    if not held:
+        return _SV([None, None], "vector::float")
+    if dom == "index":
+        return _SV([x[held[0]], x[held[-1]]], "vector::int")
+    return _SV(_tess_span(x, held[0], held[-1]), "vector::float")
+
+
 def _tessar_fn(name, args, line, ctx=None) -> _SV:
     """series2mat(a, b), series2tens(a, b, c), series2tess(a, b, c, d): the outer product of 2, 3 or 4 series, their
     domains its axes, a's first (the domain). mat2series, tens2series, tess2series(t, axis): the strongest cell along an
@@ -1632,6 +1706,11 @@ def _tessar_fn(name, args, line, ctx=None) -> _SV:
     how far the occupied cells reach on an axis, to their edges ([null, null] if none); support(t), that for each axis;
     signature(t), the occupied cells' values, cropped to their bounding box; regions(t), the IDs of its regions;
     region(t, id), the same array holding only that region's cells."""
+    if name in ("peak", "support") and not args[0].file and (_series_parts(args[0].value) or isinstance(args[0].value, list)
+                                                              and all(e is None or _is_num(e) or isinstance(e, complex) for e in args[0].value)):
+        return _line_peak(name, args, line, ctx)
+    if name == "peak" and len(args) == 1:
+        raise SignalError(line, "peak of a matrix, tensor or tessar takes an axis: peak(t, axis)")
     if name in _GRID_MAKE:
         r, axes, rows = _GRID_MAKE[name], [], []
         word = ("two", "three", "four")[r - 2]
@@ -2926,8 +3005,8 @@ _ELEMENTWISE = ("Re", "Im", "abs", "arg", "conj") + _TRIG + _MATH1     # one val
 _MATH = {"Re": 1, "Im": 1, "abs": 1, "arg": 1, "conj": 1, "power": 2, "root": 2}     # built-in maths, and their argument counts
 _MATH.update({n: 1 for n in _TRIG + _MATH1})
 _MATH.update({n: 2 for n in _MATH2})
-_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "peak", "region") else 3 if n in ("base", "ang2quat")
-                  else _GRID_MAKE[n] if n in _GRID_MAKE else (2, 3) if n in _GRID_SPLIT else (1, 2) if n == "support" else 1)
+_MATH.update({n: (2 if n in ("saturate", "excess", "quantize", "dot", "cross", "region") else 3 if n in ("base", "ang2quat")
+                  else _GRID_MAKE[n] if n in _GRID_MAKE else (2, 3) if n in _GRID_SPLIT else (1, 2) if n in ("support", "peak") else 1)
               for n in _DISPATCH})
 _NO_STREAMS = "a function can't read streams: sample or freeze the stream first and pass in the value"
 _FUTURE = ()                    # built-ins reserved for a future version
@@ -3599,9 +3678,10 @@ def _eval(e, line: int, ctx) -> _SV:
         bus = _eval(("name", e[1]), line, ctx)
         if bus.type != "bus" or not isinstance(bus.value, dict):
             raise SignalError(line, f"{e[1]} isn't a bundle")
-        if e[2] not in bus.value:
+        fld = e[2] if e[2] in bus.value else e[2] + ".sig"     # a bus written before 26.b.0.1.9.9
+        if fld not in bus.value:
             raise SignalError(line, f"{e[1]} has no field {e[2]}")
-        f = bus.value[e[2]]
+        f = bus.value[fld]
         return _SV(f.get("value"), str(f.get("type") or ""), f"{e[1]}.{e[2]}")
     op, a, b = e[1], _eval(e[2], line, ctx), _eval(e[3], line, ctx)
     if op == "*" and (_named2(a) or _named2(b)):
@@ -3986,6 +4066,49 @@ def _walk(nodes):
             yield from _walk(nd[6])
 
 
+def _plot_label(a) -> str:
+    return {"ref": lambda: _bang(a[1]), "name": lambda: a[1], "param": lambda: "$" + a[1],
+            "pparam": lambda: f"{a[1]}:${a[2]}"}.get(a[0], lambda: "value")()
+
+
+def _plot_spec(nd, ctx) -> dict:
+    """What one plot() line draws: its options and, per value, the Signal file or the value itself."""
+    line, vals = nd[1], []
+    for a in nd[2]:
+        sv = _eval(a, line, ctx)
+        v = {"label": _plot_label(a), "type": sv.type or infer_type(sv.value)}
+        if sv.path and sv.path.endswith(".sig") and not sv.file:
+            v["path"] = os.path.abspath(sv.path)
+        else:
+            v["value"] = _denan(sv.value)
+        vals.append(v)
+    return {"line": line, **nd[3], "values": vals}
+
+
+def plots(code: str) -> list:
+    """Every plot() in the code, without running it: [{line, refs, values, options}]; refs are the Signals each
+    value reads (through lets), values the arguments as written. Raises ValueError."""
+    prog = parse_signals(code)
+    names = {}
+    for nd in _walk(prog):
+        if nd[0] in ("let", "set"):
+            n, e = (nd[3], nd[4]) if nd[0] == "let" else (nd[2], nd[3])
+            names.setdefault(n, []).append(e)
+    return [{"line": nd[1], "refs": [_expr_sources(a, names)[0] for a in nd[2]],
+             "values": [_plot_label(a) for a in nd[2]], "options": dict(nd[3])}
+            for nd in _walk(prog) if nd[0] == "plot"]
+
+
+def plot_pages(found: list, default: str) -> list:
+    """plots() grouped into pages: lines sharing a title make one page; a line with no title is a page of its own,
+    named default, or default-1, default-2... when there are several. [{title, lines}] in order of first line."""
+    pages, untitled = {}, [p for p in found if not p["options"].get("title")]
+    for p in found:
+        t = p["options"].get("title") or (default if len(untitled) == 1 else f"{default}-{untitled.index(p) + 1}")
+        pages.setdefault(t, []).append(p)
+    return [{"title": t, "lines": ls} for t, ls in pages.items()]
+
+
 def is_sequence(code: str) -> bool:
     """Whether the code is a sequence: it has when, run, finish, delay or escape."""
     try:
@@ -4177,6 +4300,31 @@ class _Exec:
                 say(f"line {line}: lineage of {_bang(text)}", line)
                 for ln in lineage(os.path.basename(path), os.path.dirname(path) or folder, getattr(ctx["host"], "module_dirs", ())):
                     say("  " + ln, line)
+            elif kind == "logo":
+                a = [_eval(e, line, ctx) for e in nd[2]]
+                path, size = (a[0].value if a else "logo.svg"), (a[1].value if len(a) > 1 else 512)
+                if not isinstance(path, str) or a and a[0].file:
+                    raise SignalError(line, "logo takes a file name, such as logo('mark.png')")
+                try:
+                    logo(os.path.join(getattr(ctx["host"], "folder", ""), path), size)
+                except (ValueError, OSError) as err:
+                    raise SignalError(line, str(err))
+            elif kind == "plot":
+                if ctx.get("out") is not None:
+                    raise SignalError(line, "plot belongs in wiring or a Signals box, not a module")
+                host = ctx["host"]
+                if hasattr(host, "plot"):
+                    try:
+                        spec = _plot_spec(nd, ctx)
+                    except SignalError:
+                        if not getattr(host, "plots_drawn", False):
+                            raise
+                        spec = None              # the host finds a plot's Signals itself (Starfire), once they're written
+                    try:
+                        if spec is not None:
+                            host.plot(spec)
+                    except LookupError as err:
+                        raise SignalError(line, err.args[0] if err.args else "plot failed")
             elif kind == "echo":
                 text = ("" if nd[3] is None else f"line {line}: {nd[3]} = ") + ", ".join(_show_value(_eval(a, line, ctx)) for a in nd[2])
                 if seq is not None:
@@ -4472,9 +4620,6 @@ class Sequence:
         self._exec = _Exec(host, module, self, lazy=True)
         self._exec.root = self.prog
         self._gen = self._exec.block(self.prog)
-        for w in affix_warnings(code):
-            self.event("warning", int(w.split()[1].rstrip(":")), text=w)
-            print("signet: " + w, file=sys.stderr)
 
     def event(self, name, line=None, **fields):
         t = 0.0 if self.t0 is None or self.now is None else round(self.now - self.t0, 3)
@@ -5347,7 +5492,7 @@ def _tok(s):
 
 
 class Bus(dict):
-    """A bundle from multiplex: bus["speed.sig"], or bus.speed by port."""
+    """A bundle from multiplex: bus["meter.speed"], or bus.speed by port."""
 
     def __getattr__(self, port):
         for k, v in self.items():
@@ -5589,6 +5734,16 @@ def _in(entry):
     return v
 
 
+def _declared_out(port) -> list:
+    """The type words the running module's signet: line declares for output port, [] if none or unknown."""
+    try:
+        with open(__import__("sys").modules["__main__"].__file__, encoding="utf-8") as f:
+            m = re.search(r"signet:.*?\bout\s+((?:[A-Za-z_]\w*::)+)" + re.escape(port) + r"\b", f.read())
+    except (AttributeError, KeyError, OSError, UnicodeDecodeError):
+        return []
+    return [w for w in m.group(1).split("::") if w] if m else []
+
+
 class _Signals:
     """signals.port reads an input; signals.port = value writes an output."""
 
@@ -5616,6 +5771,9 @@ class _Signals:
         if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "matrix", "tensor", "bridge", "status"):
             raise ValueError(f"{port!r} can't be a port name")
         js = _out(value)
+        if not type and isinstance(js, dict) and isinstance(js.get("values"), list) and js["values"] \
+                and all(isinstance(q, list) and len(q) == 4 for q in js["values"]) and _declared_out(port)[-1:] == ["quaternion"]:
+            js = dict(js, values={k: [q[i] for q in js["values"]] for i, k in enumerate(_QPARTS)})   # a series of (w, x, y, z)
         if type:
             words = [w for w in str(type).split("::") if w]
             if words[-1] == "quaternion" and all(w == "vector" for w in words[:-1]) and _qdepth(js) is None \
@@ -11502,6 +11660,8 @@ def read_ports(text: str):
                 raise ValueError(f"port {name} is declared twice")
             if name in _RESERVED_PORTS:
                 raise ValueError(f"{name} can't be a port name")
+            if "real" in words:
+                raise ValueError(f"port {name}: real is float: write float::")
             ports[way][name] = words
             if m.group(4) is not None:
                 if way == "out":
@@ -11527,10 +11687,11 @@ def _module_files(module: str, folder: str) -> list:
             and n in (module + e for e in (*_INTERPRETERS, *SOURCE_TYPES, *SIGNET_TYPES))]
 
 
-def write_system(code: str, wiring: str = "", folder: str = ".") -> dict:
+def write_system(code: str, wiring: str = "", folder: str = ".", sources: bool = False) -> dict:
     """A System file's content, without running anything: the wiring code, each module it connects to or runs
     (its file, SHA-256 and declared ports; file null if none is here), its connect()s and its timing. Signet writes it
-    as .sgx, Starfire as .sfx and Skeira as .skx; all three are this format. Raises ValueError like parse_signals."""
+    as .sgx, Starfire as .sfx and Skeira as .skx; all three are this format. sources=True adds "sources",
+    {module: its file's text} for each module file that is text. Raises ValueError like parse_signals."""
     prog = parse_signals(code)
     conns = connections(code, points=True)
     names = {c["module"] for c in conns if c["module"]} | \
@@ -11544,9 +11705,18 @@ def write_system(code: str, wiring: str = "", folder: str = ".") -> dict:
         path = os.path.join(folder, hits[0])
         ports[m] = FolderHost._file_ports(path)
         mods[m] = {"file": hits[0], "sha256": _file_hash(path)[len("sha256:"):], "ports": _denan(ports[m])}
-    return {"format": SYSTEM_FORMAT, "writer": f"signet {VERSION}", "api": API, "ast": AST,
-            "wiring": {"file": wiring, "code": code}, "modules": mods, "connections": conns,
-            "timing": timing(prog, lambda m: ports.get(m))}
+    out = {"format": SYSTEM_FORMAT, "writer": f"signet {VERSION}", "api": API, "ast": AST,
+           "wiring": {"file": wiring, "code": code}, "modules": mods, "connections": conns,
+           "timing": timing(prog, lambda m: ports.get(m))}
+    if sources:
+        out["sources"] = {}
+        for m, e in mods.items():
+            try:
+                with open(os.path.join(folder, e["file"]), encoding="utf-8", newline="") as f:
+                    out["sources"][m] = f.read()
+            except (TypeError, OSError, UnicodeDecodeError):
+                pass                       # no file here, or a binary
+    return out
 
 
 def read_system(path: str, folder: str = ".") -> dict:
@@ -11566,6 +11736,10 @@ def read_system(path: str, folder: str = ".") -> dict:
         if not f:
             continue
         where = os.path.join(folder, f)
+        held = (obj.get("sources") or {}).get(m)
+        if not os.path.isfile(where) and isinstance(held, str) \
+                and hashlib.sha256(held.encode("utf-8")).hexdigest() == e.get("sha256"):
+            continue                       # its source travels in the file
         if not os.path.isfile(where):
             raise ValueError(f"{path}: module {m} needs {f}, which isn't here")
         if _file_hash(where)[len("sha256:"):] != e.get("sha256"):
@@ -11839,6 +12013,465 @@ def contract_errors(module: str, ports, inputs=None, written=None) -> list:
     return errs
 
 
+# logo(): the aeroshock grid, the reentry model's heated shock layer at peak heating (the book's cover)
+_AEROSHOCK = (
+    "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")
+_LOGO_INK, _LOGO_PAPER = (0xFF, 0xB3, 0x00), (0x0B, 0x0C, 0x10)
+
+
+def _logo_marks():
+    """The aeroshock grid as [(kind, points, alpha, width, dash)]: kind "fill" or "line", points in metres, widths in
+    pixels of a 560-pixel-high drawing, dash "" or "dot" or "dash"."""
+    raw = zlib.decompress(base64.b64decode("".join(_AEROSHOCK)))
+    n = (6 * 90 + 101) * 2
+    xy = [v / 10000 for v in struct.unpack(f"<{n}h", raw[:2 * n])]
+    pts = [(xy[k], xy[k + 1]) for k in range(0, n, 2)]
+    grid, base = [pts[r * 90:(r + 1) * 90] for r in range(6)], pts[540:]
+    bins, ray = raw[2 * n:2 * n + 445], [a * 4 / 1000 for a in raw[2 * n + 445:]]
+    out = []
+    for r in range(5):                       # cells, shaded by heating in 8 steps
+        for c in range(89):
+            out.append(("fill", [grid[r][c], grid[r + 1][c], grid[r + 1][c + 1], grid[r][c + 1]],
+                        0.034 + 0.0674 * bins[r * 89 + c], 0, ""))
+    for c in range(90):                      # rays from the shield to the shock
+        out.append(("line", [grid[r][c] for r in range(6)], ray[c], 0.8, ""))
+    for r in range(1, 5):                    # shells through the layer
+        out.append(("line", grid[r], 0.533 - 0.0667 * (r - 1), 0.8, ""))
+    out.append(("line", base, 0.45, 1.2, "dot"))     # the baseline shock
+    out.append(("line", grid[5], 1.0, 1.4, "dash"))  # the design shock
+    out.append(("line", grid[0], 1.0, 3.0, ""))      # the shield
+    return out
+
+
+def _logo_frame(size):
+    """(scale, x0, y0): metres to pixels, y up, for a square drawing of size pixels."""
+    marks = _logo_marks()
+    xs = [p[0] for m in marks for p in m[1]]
+    ys = [p[1] for m in marks for p in m[1]]
+    span = max(max(xs) - min(xs), max(ys) - min(ys)) * 1.2
+    return size / span, (min(xs) + max(xs)) / 2 - span / 2, (min(ys) + max(ys)) / 2 + span / 2
+
+
+def _dashes(pts, on, off):
+    """A polyline cut into dashes of length on with gaps off (in its own units)."""
+    out, cur, left, drawing = [], [pts[0]], on, True
+    for a, b in zip(pts, pts[1:]):
+        seg = math.dist(a, b)
+        pos = 0.0
+        while seg - pos > left:
+            pos += left
+            p = (a[0] + (b[0] - a[0]) * pos / seg, a[1] + (b[1] - a[1]) * pos / seg)
+            if drawing:
+                out.append(cur + [p])
+            cur, drawing = [p], not drawing
+            left = on if drawing else off
+        left -= seg - pos
+        cur.append(b)
+    if drawing and len(cur) > 1:
+        out.append(cur)
+    return out
+
+
+def logo_svg(size: int = 512) -> str:
+    """The aeroshock grid as an SVG image, size pixels square."""
+    k, x0, y0 = _logo_frame(size)
+    s = size / 560 * 0.9                     # stroke widths were set for a 560-pixel-high drawing
+    tx = lambda p: f"{(p[0] - x0) * k:.2f},{(y0 - p[1]) * k:.2f}"
+    ink = "#%02X%02X%02X" % _LOGO_INK
+    body = []
+    for kind, pts, a, w, dash in _logo_marks():
+        if kind == "fill":
+            body.append(f'<polygon points="{" ".join(map(tx, pts))}" fill="{ink}" fill-opacity="{a:.3f}"/>')
+        else:
+            d = {"dot": f' stroke-dasharray="{w * s:.2f} {2.5 * w * s:.2f}" stroke-linecap="round"',
+                 "dash": f' stroke-dasharray="{6 * s:.2f} {3 * s:.2f}"'}.get(dash, "")
+            body.append(f'<polyline points="{" ".join(map(tx, pts))}" fill="none" stroke="{ink}" stroke-opacity="{a:.3f}" '
+                        f'stroke-width="{w * s:.2f}" stroke-linejoin="round"{d}/>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">\n'
+            f'<rect width="{size}" height="{size}" fill="#%02X%02X%02X"/>\n' % _LOGO_PAPER + "\n".join(body) + "\n</svg>\n")
+
+
+def logo_png(size: int = 512) -> bytes:
+    """The aeroshock grid as a PNG image, size pixels square: drawn at twice the size, then averaged down."""
+    S = 2
+    W = size * S
+    k, x0, y0 = _logo_frame(W)
+    s = W / 560 * 0.9
+    canvas = [list(map(float, _LOGO_PAPER)) * W for _ in range(W)]
+
+    def fill(poly, a):
+        poly = [((p[0] - x0) * k, (y0 - p[1]) * k) for p in poly]
+        ys = [p[1] for p in poly]
+        for y in range(max(0, int(min(ys))), min(W - 1, int(max(ys))) + 1):
+            yc, xs = y + 0.5, []
+            for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
+                if (ay <= yc < by) or (by <= yc < ay):
+                    xs.append(ax + (yc - ay) * (bx - ax) / (by - ay))
+            xs.sort()
+            row = canvas[y]
+            for xa, xb in zip(xs[::2], xs[1::2]):
+                for x in range(max(0, int(xa + 0.5)), min(W, int(xb + 0.5))):
+                    for ch in range(3):
+                        row[3 * x + ch] += (_LOGO_INK[ch] - row[3 * x + ch]) * a
+
+    def stroke(pts, a, w):
+        r = w * s / 2 / k                    # half the width, in metres
+        for p, q in zip(pts, pts[1:]):
+            L = math.dist(p, q) or 1.0
+            nx, ny = -(q[1] - p[1]) / L * r, (q[0] - p[0]) / L * r
+            fill([(p[0] + nx, p[1] + ny), (q[0] + nx, q[1] + ny), (q[0] - nx, q[1] - ny), (p[0] - nx, p[1] - ny)], a)
+
+    for kind, pts, a, w, dash in _logo_marks():
+        if kind == "fill":
+            fill(pts, a)
+        else:
+            u = s / k
+            for part in (_dashes(pts, w * u, 2.5 * w * u) if dash == "dot" else _dashes(pts, 6 * u, 3 * u) if dash == "dash" else [pts]):
+                stroke(part, a, w)
+    rows = bytearray()
+    for y in range(size):
+        rows.append(0)
+        r0, r1 = canvas[S * y], canvas[S * y + 1]
+        for x in range(size):
+            for ch in range(3):
+                i, j = 3 * S * x + ch, 3 * S * x + 3 + ch
+                rows.append(min(255, int((r0[i] + r0[j] + r1[i] + r1[j]) / 4 + 0.5)))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
+
+
+def logo(path: str = "logo.svg", size: int = 512) -> str:
+    """Write the aeroshock grid to path, .svg or .png, size pixels square (16 to 4096). Returns the path."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in (".svg", ".png"):
+        raise ValueError(f"logo writes a .svg or .png, not {path!r}")
+    if not (isinstance(size, int) and 16 <= size <= 4096):
+        raise ValueError(f"logo's size is a whole number of pixels from 16 to 4096, got {size!r}")
+    data = logo_svg(size).encode() if ext == ".svg" else logo_png(size)
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+    return path
+
+
+_PLOT_JS = r'''// plot.js: SIGNET PLOT PAGES (one renderer for Starfire's PL- tabs and the Signet CLI's .html)
+// AUTHOR: DANIEL DESAI
+// UPDATED: 2026-12-09
+// VERSION: 26.b.0.1.9.9
+// plotFigure(page, values, theme) -> {title, header, panels: {L, R}}: plain JSON, no DOM.
+// drawPage(el, page, values, theme) draws it with Plotly. values: {path: {value, type}} for Signals read from files.
+(function (root) {
+"use strict";
+const FONT = "Intel One Mono, DejaVu Sans Mono, monospace";
+const THEMES = {
+  Dark:   {paper: "#080908", ink: "#00A3E0", text: "#b8ffd0", many: ["#00A3E0", "#FFB300", "#39ff14", "#FD3DB5", "#B388FF"]},
+  "B/W":  {paper: "#ffffff", ink: "#000000"},
+  Retro:  {paper: "#0B0A0C", ink: "#FFB300"},
+  NVIS:   {paper: "#0B0A0C", ink: "#39FF14"},
+  Garnet: {paper: "#0B0C10", ink: "#D92B52"},
+};
+const VOXELS = 20000;                    // most cells a cuboid draws
+const SHRINK = 0.96;                     // a voxel's size in its cell, as SABRE's plot.py
+const UNITS = {mrad: "MRAD", moa: "MOA"};  // always capitals
+
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+function theme(name) {
+  const t = Object.assign({name}, THEMES[name] || THEMES.Dark);
+  t.text = t.text || t.ink;
+  t.ink_a = a => rgba(t.ink, a);
+  t.trace = k => t.many ? t.many[k % t.many.length] : rgba(t.ink, [1, 0.65, 0.45, 0.3][k % 4]);
+  t.scale = [[0, rgba(t.ink, 0.08)], [1, t.ink]];
+  const mix = (a, b, f) => "#" + [16, 8, 0].map(sh => Math.round(((parseInt(a.slice(1), 16) >> sh) & 255) * (1 - f)
+    + ((parseInt(b.slice(1), 16) >> sh) & 255) * f).toString(16).padStart(2, "0")).join("");
+  t.dim = mix(t.ink, t.paper, 0.75);         // the cuboid's low end: in NVIS close to plot.py's #0E3F06
+  return t;
+}
+// Axis titles from Signals' names: words capitalised, MRAD and MOA in capitals, units after a comma.
+function label(name, units) {
+  let s = String(name || "").replace(/!$/, "").replace(/^.*:/, "").split(".").pop().replace(/_/g, " ");
+  s = s.replace(/\b\w/g, c => c.toUpperCase()).replace(/\b(mrad|moa)\b/gi, w => w.toUpperCase());
+  return units ? `${s}, ${UNITS[String(units).toLowerCase()] || units}` : s;
+}
+const words = t => String(t || "").split("::").filter(Boolean);
+const isText = v => typeof v === "string";
+const isNum = v => typeof v === "number" || typeof v === "boolean";
+
+// A series' domain coordinates and values (re/im or w/x/y/z kept as they are).
+function seriesXY(v) {
+  const vals = v.values, n = Array.isArray(vals) ? vals.length : (vals.re || vals.w || []).length;
+  const x = v.x || Array.from({length: n}, (_, i) => v.start + i * v.step);
+  return {x, vals};
+}
+// A grid's occupied cells, [[i, j, k, value]], the 4th axis of a tessar collapsed to its weighted mean coordinate.
+function cells(v, rank) {
+  const out = [], vals = v.values.re || v.values, ax = v.axes;
+  for (let i = 0; i < vals.length; i++) for (let j = 0; j < vals[i].length; j++) for (let k = 0; k < vals[i][j].length; k++) {
+    const c = vals[i][j][k];
+    if (rank === 3) { if (c !== null) out.push([i, j, k, c]); continue; }
+    let w = 0, m = 0, n = 0;
+    c.forEach((e, l) => { if (e !== null) { n++; w += Math.max(e, 0); m += Math.max(e, 0) * ax[3].coords[l]; } });
+    const cc = ax[3].coords;
+    if (n) out.push([i, j, k, w ? m / w : cc.reduce((a, b) => a + b, 0) / cc.length, w]);
+  }
+  return out;
+}
+// Cell edges midway between coordinates, as SABRE's plot.py
+function edges(c) {
+  if (c.length === 1) return [c[0] - 0.5, c[0] + 0.5];
+  const mid = c.slice(1).map((x, k) => (c[k] + x) / 2);
+  return [2 * c[0] - mid[0], ...mid, 2 * c[c.length - 1] - mid[mid.length - 1]];
+}
+// The cuboid, as SABRE's plot.py draws it: one cube per occupied cell at its coordinates, shrunk to 0.96 of the cell,
+// with its edges, coloured by value (a tessar's 4th axis as its weighted mean); region IDs at their strongest cells;
+// axis lengths by cell count.
+function cuboid(v, rank, t, name) {
+  let cs = cells(v, rank);
+  const all = cs.length, capped = all > VOXELS;
+  if (capped) cs = cs.sort((a, b) => (b[4] || b[3]) - (a[4] || a[3])).slice(0, VOXELS);
+  const ax = v.axes, E = [0, 1, 2].map(m => edges(ax[m].coords));
+  const x = [], y = [], z = [], I = [], J = [], K = [], c = [], L = [[], [], []];
+  const F = [[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6], [0, 4, 5], [0, 5, 1], [1, 5, 6], [1, 6, 2], [2, 6, 7], [2, 7, 3], [3, 7, 4], [3, 4, 0]];
+  const EDGE = [0, 1, 2, 3, 0, 4, 5, 6, 7, 4, null, 1, 5, null, 2, 6, null, 3, 7];
+  const S = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
+  cs.forEach(q => {
+    const lo = [0, 1, 2].map(m => E[m][q[m]]), hi = [0, 1, 2].map(m => E[m][q[m] + 1]);
+    const corner = S.map(sg => [0, 1, 2].map(m => (lo[m] + hi[m]) / 2 + sg[m] * (hi[m] - lo[m]) / 2 * SHRINK));
+    const b = x.length;
+    corner.forEach(p => { x.push(p[0]); y.push(p[1]); z.push(p[2]); c.push(q[3]); });
+    F.forEach(([p, r, u]) => { I.push(b + p); J.push(b + r); K.push(b + u); });
+    EDGE.forEach(e => [0, 1, 2].forEach(m => L[m].push(e === null ? null : corner[e][m])));
+    [0, 1, 2].forEach(m => L[m].push(null));
+  });
+  const cb = rank === 4 ? label(ax[3].name, ax[3].units) : label(name);
+  const traces = [
+    {type: "mesh3d", x, y, z, i: I, j: J, k: K, intensity: c, colorscale: [[0, t.dim], [1, t.ink]], flatshading: true, opacity: 0.55,
+     name: label(name), colorbar: {title: {text: cb, side: "top"}, len: 0.7, thickness: 14, outlinewidth: 0, tickfont: {color: t.text}},
+     hovertemplate: `${label(ax[0].name)} %{x:.4g}<br>${label(ax[1].name)} %{y:.4g}<br>${label(ax[2].name)} %{z:.4g}<br>${cb} %{intensity:.4g}<extra></extra>`},
+    {type: "scatter3d", mode: "lines", x: L[0], y: L[1], z: L[2], line: {color: t.ink, width: 2}, hoverinfo: "skip", showlegend: false}];
+  (v.regions || []).forEach(r => {                 // a region's ID at its strongest cell
+    let best = null;
+    r.cells.forEach(cl => { const f = cs.find(q => q[0] === cl[0] && q[1] === cl[1] && q[2] === cl[2]); if (f && (!best || (f[4] || f[3]) > (best[4] || best[3]))) best = f; });
+    if (best) traces.push({type: "scatter3d", mode: "text", x: [ax[0].coords[best[0]]], y: [ax[1].coords[best[1]]], z: [ax[2].coords[best[2]]],
+      text: [r.id], textposition: "top right", textfont: {family: FONT, color: t.text, size: 13}, showlegend: false, hoverinfo: "skip"});
+  });
+  const n = [0, 1, 2].map(m => ax[m].coords.length), top = Math.max(...n), ratio = n.map(k => Math.max(k / top, 0.22));
+  const axis = m => ({title: {text: label(ax[m].name, ax[m].units)}, range: [E[m][0], E[m][E[m].length - 1]], nticks: 5});
+  const scene = {aspectmode: "manual", aspectratio: {x: ratio[0], y: ratio[1], z: ratio[2]},
+    camera: {eye: {x: 1.7, y: 1.5, z: 0.9}, projection: {type: "orthographic"}}, xaxis: axis(0), yaxis: axis(1), zaxis: axis(2)};
+  return {traces, scene, note: capped ? `${VOXELS.toLocaleString()} strongest cells of ${all.toLocaleString()}` : ""};
+}
+// The mesh, as aeroplot.py draws the shock layer: stations along the body by rows across the layer (complex nodes),
+// cells shaded by the value per station in 8 steps, fading across the layer; the body (the first row) on top.
+function meshTraces(v, shade, t) {
+  let g = v.re.map((re, i) => re.map((x, j) => [x, v.im[i][j]]));          // stored as {re: [[...]], im: [[...]]}
+  const q = shade || [];
+  if (q.length && g.length !== q.length) g = g[0].map((_, j) => g.map(r => r[j]));   // stations first
+  const ni = g.length, nj = g[0].length, lo = Math.min(...q), hi = Math.max(...q), BINS = 8;
+  const heat = g.map((_, i) => q.length ? (q[i] - lo) / ((hi - lo) || 1) : 0.5);
+  const cellsB = Array.from({length: BINS}, () => ({x: [], y: []})), out = [];
+  for (let i = 0; i + 1 < ni; i++) {
+    const h = (heat[i] + heat[i + 1]) / 2;
+    for (let j = 0; j + 1 < nj; j++) {
+      const k = Math.min(BINS - 1, Math.floor((0.5 * h * (1 - j / nj) + 0.04) / 0.54 * BINS));
+      [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1], [i, j]].forEach(([a, b]) => { cellsB[k].x.push(g[a][b][0]); cellsB[k].y.push(g[a][b][1]); });
+      cellsB[k].x.push(null); cellsB[k].y.push(null);
+    }
+  }
+  cellsB.forEach((b, k) => b.x.length && out.push({type: "scatter", mode: "none", fill: "toself", x: b.x, y: b.y,
+    fillcolor: t.ink_a((k + 0.5) / BINS * 0.54), hoverinfo: "skip", showlegend: false}));
+  g.forEach((r, i) => out.push({type: "scatter", mode: "lines", x: r.map(p => p[0]), y: r.map(p => p[1]), hoverinfo: "skip",
+    showlegend: false, line: {color: t.ink_a(0.25 + 0.6 * heat[i]), width: 0.8}}));
+  for (let j = 1; j < nj; j++) out.push({type: "scatter", mode: "lines", x: g.map(r => r[j][0]), y: g.map(r => r[j][1]), hoverinfo: "skip",
+    showlegend: false, line: {color: t.ink_a(0.6 - 0.4 * j / nj), width: 0.8}});
+  out.push({type: "scatter", mode: "lines", x: g.map(r => r[0][0]), y: g.map(r => r[0][1]), hoverinfo: "skip", showlegend: false,
+    line: {color: t.ink, width: 3}});
+  return out;
+}
+const is3D = p => p.traces.some(q => /3d/.test(q.type));
+
+// One plot() line into the page: header lines, or traces in a panel.
+function addLine(fig, spec, values, t) {
+  const opt = spec, vs = spec.values.map(s => s.path ? Object.assign({label: s.label}, values[s.path] || {missing: true}) : s);
+  if (vs.some(s => s.missing)) return fig.waiting.push(vs.filter(s => s.missing).map(s => s.label).join(", "));
+  const a = vs[0], b = vs[1], w = words(a.type), style = (opt.style || "auto");
+  const name = opt.label || (b ? `${b.label} against ${a.label}` : a.label);
+  if (isText(a.value) && !opt.panel) return fig.header.push(a.value);
+  const num = isNum(a.value) && !b ? `${opt.label || label(a.label)}: ${typeof a.value === "number" ? +a.value.toPrecision(6) : a.value}` : null;
+  if (num && !opt.panel) return fig.header.push(num);
+  const want = opt.panel || (fig.panels.L.traces.length && is3D(fig.panels.L) ? "R" : "L"), P = fig.panels[want];
+  if (num) return P.notes.push(num);
+  if (isText(a.value)) return P.notes.push(a.value);
+  const k = P.traces.filter(q => q.showlegend !== false).length, col = t.trace(k);
+  const line = (x, y, nm, extra) => Object.assign({type: "scatter", mode: style === "scatter" ? "markers" : "lines", x, y, name: nm,
+    line: {color: col, width: 2}, marker: {color: col, size: 6}}, extra || {});
+  const xt = (s, u) => P.x = P.x || label(s, u || opt.units), yt = (s, u) => P.y = P.y || label(s, u || opt.units);
+  if (w[0] === "tessar" || w[0] === "tensor") {
+    const c = cuboid(a.value, w[0] === "tessar" ? 4 : 3, t, a.label);
+    P.traces.push(...c.traces); P.scene = c.scene; if (c.note) P.notes.push(c.note);
+  } else if (w[0] === "matrix") {
+    const m = a.value, z = (m.values.re || m.values).map(r => r.map(e => e === null ? NaN : e));
+    if (style === "3D") { P.traces.push({type: "surface", z, x: m.axes[1].coords, y: m.axes[0].coords, colorscale: t.scale, name, showscale: false});
+      P.scene = {camera: {projection: {type: "orthographic"}}, xaxis: {title: {text: label(m.axes[1].name)}}, yaxis: {title: {text: label(m.axes[0].name)}}, zaxis: {title: {text: label(a.label)}}};
+    } else { P.traces.push({type: "heatmap", z, x: m.axes[1].coords, y: m.axes[0].coords, colorscale: t.scale, name,
+      colorbar: {outlinewidth: 0, tickfont: {color: t.text}}}); xt(m.axes[1].name, m.axes[1].units); yt(m.axes[0].name, m.axes[0].units); }
+  } else if (w[0] === "series") {
+    const {x, vals} = seriesXY(a.value);
+    xt(a.value.domain);
+    if (vals.w) {                            // attitude: the body axes at the latest sample, and w, x, y, z
+      const n = vals.w.length - 1, [q0, q1, q2, q3] = ["w", "x", "y", "z"].map(c => vals[c][n]);
+      const M = [1 - 2 * (q2 * q2 + q3 * q3), 2 * (q1 * q2 - q0 * q3), 2 * (q1 * q3 + q0 * q2),
+                 2 * (q1 * q2 + q0 * q3), 1 - 2 * (q1 * q1 + q3 * q3), 2 * (q2 * q3 - q0 * q1),
+                 2 * (q1 * q3 - q0 * q2), 2 * (q2 * q3 + q0 * q1), 1 - 2 * (q1 * q1 + q2 * q2)];   // rows of the rotation
+      const L = fig.panels.L, R = fig.panels.R;
+      ["X", "Y", "Z"].forEach((ax, c) => L.traces.push({type: "scatter3d", mode: "lines+text", x: [0, M[c]], y: [0, M[3 + c]], z: [0, M[6 + c]],
+        text: ["", ax], name: ax, line: {color: t.trace(c), width: 6}, textfont: {family: FONT, color: t.text}, showlegend: false}));
+      L.scene = {aspectmode: "cube", camera: {projection: {type: "orthographic"}}};
+      ["w", "x", "y", "z"].forEach((c, k2) => R.traces.push(line(x, vals[c], c, {line: {color: t.trace(k2), width: 2}})));
+      R.x = R.x || label(a.value.domain);
+    } else if (vals.re && style === "xy") { P.traces.push(line(vals.re, vals.im, name)); P.x = label("Re " + a.label, opt.units); P.y = label("Im " + a.label, opt.units); }
+    else if (vals.re) { P.traces.push(line(x, vals.re, `Re ${name}`), line(x, vals.im, `Im ${name}`, {line: {color: t.trace(k + 1), width: 2}})); yt(a.label); }
+    else if (b && b.value && b.value.values && style === "3D") {
+      const c3 = vs.map(s => seriesXY(s.value).vals);
+      P.traces.push({type: "scatter3d", mode: "lines", x: c3[0], y: c3[1], z: c3[2] || c3[1].map(() => 0), name, line: {color: col, width: 4}});
+      P.scene = {aspectmode: "data", camera: {projection: {type: "orthographic"}}};
+    } else if (b && b.value && b.value.values) { P.traces.push(line(seriesXY(a.value).vals, seriesXY(b.value).vals, name)); P.x = label(a.label, opt.units); yt(b.label); }
+    else { P.traces.push(line(x, vals, name)); yt(a.label); }
+  } else if (w[0] === "vector" && w[1] === "vector" && w[2] === "complex") {
+    const shade = b && Array.isArray(b.value) ? b.value : null;
+    P.traces.push(...meshTraces(a.value, shade, t)); P.equal = true;
+    P.x = P.x || (opt.units ? `Re, ${opt.units}` : "Re"); P.y = P.y || (opt.units ? `Im, ${opt.units}` : "Im");
+  } else if (w[0] === "vector" && w[1] === "complex") {
+    P.traces.push(line(a.value.re, a.value.im, name)); P.equal = true; P.x = P.x || (opt.units ? `Re, ${opt.units}` : "Re"); P.y = P.y || (opt.units ? `Im, ${opt.units}` : "Im");
+  } else if (w[0] === "vector" && (w[1] === "vector" || style === "3D") && Array.isArray(a.value[0]) && a.value[0].length === 3) {
+    P.traces.push({type: "scatter3d", mode: style === "scatter" ? "markers" : "lines", x: a.value.map(p => p[0]), y: a.value.map(p => p[1]),
+      z: a.value.map(p => p[2]), name, line: {color: col, width: 4}, marker: {color: col, size: 3}});
+    P.scene = {aspectmode: "data", camera: {projection: {type: "orthographic"}}};
+  } else if (Array.isArray(a.value)) {
+    if (b && Array.isArray(b.value)) { P.traces.push(line(a.value, b.value, name)); xt(a.label); yt(b.label); }
+    else { P.traces.push(line(a.value.map((_, i) => i), a.value, name)); xt("index"); yt(a.label); }
+  } else {
+    fig.header.push(`${label(a.label)}: ${JSON.stringify(a.value)}`);
+  }
+}
+
+function plotFigure(page, values, themeName) {
+  const t = theme(themeName || (page.lines.find(l => l.theme) || {}).theme || "Dark");
+  const blank = () => ({traces: [], notes: []});
+  const fig = {title: page.title, theme: t.name, header: [], waiting: [], panels: {L: blank(), R: blank()}};
+  page.lines.forEach(spec => addLine(fig, spec, values || {}, t));
+  const both = fig.panels.L.traces.length && fig.panels.R.traces.length;
+  for (const side of ["L", "R"]) {
+    const P = fig.panels[side];
+    if (!P.traces.length) { delete fig.panels[side]; continue; }
+    const axis = (txt, extra) => Object.assign({title: {text: txt || ""}, color: t.text, gridcolor: t.ink_a(0.12), zerolinecolor: t.ink_a(0.3),
+      linecolor: t.ink_a(0.5), showline: true, mirror: true, ticks: "outside"}, extra || {});
+    const layout = {paper_bgcolor: t.paper, plot_bgcolor: t.paper, font: {family: FONT, color: t.text, size: 12},
+      margin: {l: 60, r: 30, t: 20, b: 50}, showlegend: P.traces.filter(q => q.showlegend !== false).length > 1,
+      legend: {x: 0.99, xanchor: "right", y: P.notes.length ? 0.74 : 0.99, yanchor: "top", bgcolor: "rgba(0,0,0,0)"},
+      xaxis: axis(P.x, P.equal ? {constrain: "domain"} : {}), yaxis: axis(P.y, P.equal ? {scaleanchor: "x", scaleratio: 1, constrain: "domain"} : {}),
+      annotations: [P.notes.join("\n")].filter(Boolean).map(n => ({text: n.replace(/\n/g, "<br>"), xref: "paper", yref: "paper", x: 0.98, y: 0.98,
+        xanchor: "right", yanchor: "top", align: "right", showarrow: false, font: {family: FONT, color: t.text}}))};
+    if (P.scene) {
+      const s3 = a => Object.assign(axis(""), {backgroundcolor: t.paper, showbackground: true}, a || {});
+      layout.scene = Object.assign({}, P.scene, {xaxis: s3(P.scene.xaxis), yaxis: s3(P.scene.yaxis), zaxis: s3(P.scene.zaxis), bgcolor: t.paper});
+    }
+    fig.panels[side] = {data: P.traces, layout, wide: !both};
+  }
+  fig.paper = t.paper; fig.ink = t.text;
+  return fig;
+}
+
+function drawPage(el, page, values, themeName) {
+  const fig = plotFigure(page, values, themeName);
+  el.style.background = fig.paper; el.style.color = fig.ink; el.style.fontFamily = FONT;
+  el.innerHTML = `<div class="pl-head" style="padding:8px 12px"><div style="font-size:16px;font-weight:700;letter-spacing:.08em">${esc(fig.title)}</div>`
+    + fig.header.map((h, k) => `<pre style="margin:4px 0 0;white-space:pre-wrap;font:inherit;font-size:${k ? "12px;opacity:.7" : "15px"}">${esc(h)}</pre>`).join("")
+    + (fig.waiting.length ? `<div style="opacity:.6">Waiting for ${esc(fig.waiting.join(", "))}</div>` : "") + `</div>`
+    + `<div class="pl-panels" style="display:flex;gap:8px;height:calc(100% - 90px);min-height:560px"></div>`;
+  const row = el.querySelector(".pl-panels");
+  const sides = ["L", "R"].filter(side => fig.panels[side]).map(side => {   // laid out first, so each plots at its own width
+    const d = document.createElement("div");
+    d.style.flex = "1"; d.style.minWidth = "0";
+    row.appendChild(d);
+    return [side, d];
+  });
+  sides.forEach(([side, d]) => Plotly.react(d, fig.panels[side].data, fig.panels[side].layout, {displaylogo: false, responsive: true,
+    toImageButtonOptions: {format: "png", scale: 3, filename: `${fig.title}-${side}`}}));
+  return fig;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+
+const api = {plotFigure, drawPage, THEMES: Object.keys(THEMES).filter(n => n !== "Garnet")};
+if (typeof module === "object" && module.exports) module.exports = api; else Object.assign(root, api);
+})(typeof self !== "undefined" ? self : this);
+'''      # static/plot.js in Starfire is this: one renderer for the CLI's .html and Starfire's PL- tabs
+
+
+def plot_js() -> str:
+    """The plot renderer, plot.js: plotFigure(page, values, theme) and drawPage(el, page, values, theme)."""
+    return _PLOT_JS
+
+
+def plot_html(page: dict, theme: str = "") -> str:
+    """A plot page as one self-contained .html (plotly.js, plot.js and the values inlined), or "" when Python's
+    plotly isn't there to give plotly.js."""
+    try:      # looked up at run time, so a build of Signet doesn't take Plotly (and all it needs) along
+        get_plotlyjs = importlib.import_module("plotly.offline").get_plotlyjs
+    except ImportError:
+        return ""
+    values = {}
+    for ln in page.get("lines", []):
+        for v in ln.get("values", []):
+            if v.get("path"):
+                try:
+                    obj = read_sig(v["path"])
+                    values[v["path"]] = {"value": obj["value"], "type": obj.get("type") or v.get("type")}
+                except (OSError, ValueError):
+                    pass
+    data = json.dumps({"page": page, "values": values, "theme": theme or None}).replace("</", "<\\/")
+    title = re.sub(r"[<>&\"]", "", str(page.get("title", "plot")))
+    return (f"<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{title}</title>"
+            "<style>html,body{height:100%;margin:0}#page{min-height:100%}</style></head>\n<body><div id=\"page\"></div>\n"
+            f"<script>{get_plotlyjs()}</script>\n<script>{_PLOT_JS}</script>\n"
+            f"<script>const D = {data}; drawPage(document.getElementById(\"page\"), D.page, D.values, D.theme);</script>\n</body></html>\n")
+
+
 class FolderHost:
     """A plain folder as Signet's world: every stamped .sig in it is live, any other file by name;
     parameters from --param; run(module) starts <module>.py/.jl/.sh or an executable <module> here.
@@ -11860,6 +12493,26 @@ class FolderHost:
 
     def autorun(self):
         return True             # a folder has no RUN buttons
+
+    plot_names = {}             # line -> page title, from plot_pages(); set by main
+
+    def plot(self, spec):
+        """plot(): <title>.plot.json in the folder, and <title>.html when Python's plotly imports."""
+        title = spec.get("title") or self.plot_names.get(spec["line"]) or "plot"
+        pages = self.__dict__.setdefault("pages", {})
+        page = pages.setdefault(title, {"format": "signet-plot", "version": 1, "title": title, "lines": []})
+        page["lines"] = [p for p in page["lines"] if p["line"] != spec["line"]] + [spec]
+        stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", title)
+        with open(stem + ".plot.json", "w", encoding="utf-8") as f:
+            json.dump(page, f, indent=1)
+        html = plot_html(page)
+        if html:
+            with open(stem + ".html", "w", encoding="utf-8") as f:
+                f.write(html)
+        if title not in self.__dict__.setdefault("told", set()):
+            self.told.add(title)
+            print(f"signet: plot {title}: " + (f"{stem}.html" if html else f"{stem}.plot.json (pip install plotly to draw it as {stem}.html)"),
+                  file=sys.stderr)
 
     def state(self, module):
         if module in self.going:
@@ -11890,11 +12543,11 @@ class FolderHost:
         if ":" in text:
             if text.endswith(":status.sig"):
                 raise LookupError(f"{_bang(text)} is a test point's status: run this in Starfire")
-            raise LookupError(f"{text}: points need Starfire; outside it, name the signal alone")
+            raise LookupError(f"{_bang(text)}: points need Starfire; outside it, name the signal alone")
         if not text.endswith(".sig"):
             if os.path.isfile(text):
                 return source_value(text, text, text)
-            raise LookupError(f"nothing in this folder matches {text}")
+            raise LookupError(f"nothing in this folder matches {_bang(text)}")
         want = text[:-4].split(".")
         found = sorted(n for n in os.listdir(".") if re.match(r"^[A-Za-z0-9_-]+\.[A-Za-z_][A-Za-z0-9_]*\.sig$", n)
                        and n[:-4].split(".")[-len(want):] == want)
@@ -11906,9 +12559,9 @@ class FolderHost:
             except ValueError:
                 pass
         if not stamped:
-            raise LookupError(f"{text} has no valid stamp" if found else f"nothing in this folder matches {text}")
+            raise LookupError(f"{_bang(text)} has no valid stamp" if found else f"nothing in this folder matches {_bang(text)}")
         if len(stamped) > 1:
-            raise LookupError(f"{text} matches {len(stamped)} signals: {', '.join(stamped)}")
+            raise LookupError(f"{_bang(text)} matches {len(stamped)} signals: {', '.join(stamped)}")
         return source_value(stamped[0], stamped[0], text)
 
     def param(self, name):
@@ -12271,6 +12924,7 @@ def main(argv=None) -> int:
     ap.add_argument("--connections", action="store_true", help="print the file's connect()s as JSON, without running it, and stop")
     ap.add_argument("--graph", action="store_true", help="print the system as a Graphviz graph, without running it, and stop")
     ap.add_argument("--sgx", action="store_true", help="write the System file FILE.sgx (the wiring, its modules' fingerprints and ports, connections, timing), without running it, and stop")
+    ap.add_argument("--sources", action="store_true", help="with --sgx, put each module's source in the System file too")
     ap.add_argument("-q", "--quiet", action="store_true", help="start the REPL without its banner")
     ap.add_argument("--toolchains", action="store_true", help="list the module languages this machine can run or build, and stop")
     ap.add_argument("--version", action="version", version=f"signet {VERSION} ({UPDATED})")
@@ -12290,7 +12944,7 @@ def main(argv=None) -> int:
         if a.lineage.endswith("!"):              # name! is name.sig, as in code
             a.lineage = a.lineage[:-1] + ".sig"
         if not os.path.isfile(a.lineage):
-            print(f"no Signal {a.lineage} here", file=sys.stderr)
+            print(f"no Signal {_bang(a.lineage)} here", file=sys.stderr)
             return 1
         lines = lineage(os.path.basename(a.lineage), os.path.dirname(a.lineage) or ".")
         print("\n".join(lines))
@@ -12321,7 +12975,7 @@ def main(argv=None) -> int:
     if a.sgx:
         out = os.path.splitext(a.file)[0] + ".sgx"
         try:
-            js = json.dumps(write_system(code, os.path.basename(a.file)), ensure_ascii=False, indent=1)
+            js = json.dumps(write_system(code, os.path.basename(a.file), sources=a.sources), ensure_ascii=False, indent=1)
             with open(out, "w", encoding="utf-8") as f:
                 f.write(js + "\n")
         except (ValueError, OSError) as e:
@@ -12345,10 +12999,12 @@ def main(argv=None) -> int:
         if wiring:
             raise ValueError("\n".join(wiring))
         if a.check:
-            for w in affix_warnings(code) + celerity_warnings(tree, host.module_ports):
+            for w in celerity_warnings(tree, host.module_ports):
                 print("signet: " + w, file=sys.stderr)
             print(f"{a.file}: ok")
             return 0
+        stem = os.path.splitext(os.path.basename(a.file))[0]
+        host.plot_names = {ln["line"]: pg["title"] for pg in plot_pages(plots(code), stem) for ln in pg["lines"]}
         seq = Sequence(code, None, host, now=time.monotonic())
         while True:
             st = seq.step(time.monotonic())

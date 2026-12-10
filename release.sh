@@ -2,11 +2,11 @@
 
 # release.sh:     BUMP, CHECK, COMMIT, TAG AND PUSH A SIGNET RELEASE
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-02
-# VERSION:        26.b.0.1.9.4
+# UPDATED:        2026-12-06
+# VERSION:        26.b.0.1.9.9
 #
 # ./release.sh 26.b.0.1.N[.M] ["commit message"], from main with the release's work in place (Linux: GNU sed).
-# Bumps VERSION, signet.py, pyproject.toml and the docs' current version; runs the regression from source and on
+# Bumps VERSION, signet.py, pyproject.toml, the docs' current version and tools/vscode-signet; runs the regression from source and on
 # the build.sh binary; commits, pushes and tags v<VERSION>, which release.yml checks again and publishes to PyPI.
 
 set -euo pipefail
@@ -35,6 +35,7 @@ sed -i -e "/release date too/!s/$O ([0-9-]*)/$V ($TODAY)/g" -e "s/class=\"ver\">
        -e "s/Documentation · $O</Documentation · $V</" -e "s/($O) is a lightweight/($V) is a lightweight/" \
        README.md documentation/index.html
 sed -i "s/Signet $O |/Signet $V |/" documentation/home.html
+python3 tools/vscode.py tools/vscode-signet >/dev/null        # the VS Code extension carries the version
 git --no-pager diff --stat
 
 # The regression, from source and on the binary: a failure stops here, before anything is committed
@@ -42,7 +43,7 @@ python3 signet-tests/regress.py .
 ./build.sh
 python3 signet-tests/regress.py . "dist/signet-$V-linux-$(uname -m)/signet/signet"
 
-git add VERSION signet.py pyproject.toml README.md documentation signet-tests release.sh
+git add VERSION signet.py pyproject.toml README.md documentation signet-tests tools release.sh build.sh build.ps1 .github
 git commit -m "$MSG"
 git --no-pager log --oneline -1
 git push origin main

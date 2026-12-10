@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.9.8) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9.9) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
@@ -19,6 +19,7 @@ Documentation: [signet-lang.org/documentation](https://signet-lang.org/documenta
 | `.github/workflows/release.yml` | Publishes a tagged release to PyPI once the regression passes |
 | `visualizer.py` | Draws a system as SVG, in the style of Starfire's System view |
 | `signet-tests/` | The regression suite: every example in the book, and every case added since |
+| `tools/` | The VS Code extension (`vscode.py` builds it into `vscode-signet/`) and `signet.gbnf`, Signet's grammar for constrained generation |
 | `documentation/` | The signet-lang.org site: the landing page and this documentation |
 
 ## Install
@@ -121,18 +122,43 @@ next k
 f(x) = x**2 + 1                       # Short form of function … end function
 let v = map(f, [1, 2, 3])
 
-connect(v, plot.y)                    # Give a module's input a value
-run(plot)
-lineage(plot.figure!)                 # Print the chain that made a Signal
+connect(v, chart.y)                   # Give a module's input a value
+run(chart)
+lineage(chart.figure!)                # Print the chain that made a Signal
+plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 ```
 
-Types: `int`, `float`, `real`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `matrix::<float|complex>`, `tensor::<float|complex>`, `tessar::<float|complex>`, `bus`, or a file extension such as `csv`.
+Types: `int`, `float`, `num`, `bool`, `hex`, `bits::<n>`, `text`, `complex`, `quaternion`, `hypercomplex`, `vector::<type>`, `tuple`, `range`, `series::<domain>::<float|complex|quaternion>`, `stream::<domain>::<float|complex>`, `matrix::<float|complex>`, `tensor::<float|complex>`, `tessar::<float|complex>`, `bus`, or a file extension such as `csv`.
 
-Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex`, ablative `ab` or allative `ad`. The Finnish-style endings `.sta`, `.lta` and `.lle` still run but are deprecated (26.b.0.1.9.7): Signet warns and names the prefix to write instead.
+Routing: `route(v, exit, [a, b])` fans a value out to several inputs, and `route(s, merge, [t, u])` appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative `ex`, ablative `ab` or allative `ad`. The Finnish-style endings `.sta`, `.lta` and `.lle` are gone (26.b.0.1.9.9): Signet stops and names the prefix to write instead.
 
 Waiting: `when c within s by s … end when` waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with `sample(s)`, `$sample(s)`, `@sample(s)` and `freeze(s)`; `melt(series)` writes a series as an ended stream.
 
 Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.
+
+### What's new in 26.b.0.1.9.9
+
+The last release that changes the language before 27.1 freezes it: the cleanup finishes, and `plot` draws Signals in the browser.
+
+| Feature | What it does |
+|---|---|
+| `plot(s!)` | Draws one or two values, Signals or not, on a page: `plot(20:x!, 20:v!, [title='Shot', style='scatter', panel='R', label='Radar'])`. What it draws follows the type: a series against its domain, a complex vector as a path, a matrix as a heat map, a tensor or tessar as a cuboid of cells (a tessar's 4th axis as colour), a quaternion series as its attitude, a 3-D path, a mesh (`style='mesh'`: rows of complex nodes shaded by a vector), text in the page's header. Options: `title`, `style` (`auto`, `3D`, `line`, `scatter`, `xy`, `heat`, `mesh`), `panel` (`L`, `R`), `theme` (`Dark`, `B/W`, `Retro`, `NVIS`), `label`, `units` |
+| Pages | `plot()` lines with the same `title` make one page, of up to two panels; a line without a title is a page of its own |
+| From the command line | Each page is written as `<title>.plot.json`, and, when Python's `plotly` is installed, as `<title>.html`, which works offline. In Starfire, each page is a test point of its own, drawn in a PL- tab |
+| `logo()` | Writes the aeroshock grid, the heated shock layer on the book's cover, as `logo.svg`; `logo('mark.png', 1024)` writes a PNG that many pixels square |
+| `peak` and `support` on a series or vector | `peak(s)`, the domain coordinate of the strongest value; `support(s)`, how far the values reach, as on a named array. On a vector, along its index |
+| `--sgx --sources` | Puts each module's source in the System file; a module that isn't in the folder is then read from it |
+| A Python series of tuples | A quaternion series written as `(w, x, y, z)` tuples, at a port declared `series::<domain>::quaternion`, is stored as one |
+
+Changes from the first edition (each old form stops with an error naming the new one):
+
+- `!` only in code: `messenger.output.sig` stops with `write messenger.output! (.sig is the file name)`. Text, comments and the command line keep file names.
+- A bus field is the Signal's name without `!`: `multiplex(sensor.watts!)` makes the field `sensor.watts`, read with `demultiplex(dash.sensor.watts)`. A bus written before 0.1.9.9 still reads. In a module other than Python, `bus["watts.sig"]` becomes `bus["watts"]`.
+- The case endings `.sta`, `.lta` and `.lle` are gone: write `ex`, `ab` or `ad` before the name. `sta`, `lta`, `lle` and `lla` can be port names again.
+- Keywords are lower case: `TRUE` stops with `keywords are lower case: true`.
+- `real::` is gone: write `float::`.
+- `plot` and `logo` are reserved words. A module named `plot` stops with `plot is reserved: rename the module, such as chart`.
+- `!=` says `not equal is /=`, and `else if` says `write elseif`.
 
 ### What's new in 26.b.0.1.9.8
 
@@ -175,7 +201,7 @@ Changes from the first edition:
 - `celerity`, `sync` and `status` are reserved words: rename a variable called any of them.
 - `matrix` and `tensor` are type words, and `series2mat`, `mat2series`, `series2tens` and `tens2series` are built in, so none can be a variable name.
 - A bare `end` names its block: write `end if`, `end when`, `end function` or `end subprocess` (`line 9: end needs its block word: end if`).
-- The case endings `.sta`, `.lta` and `.lle` are deprecated: write `ex`, `ab` or `ad` before the name.
+- The case endings `.sta`, `.lta` and `.lle` are deprecated: write `ex`, `ab` or `ad` before the name. 26.b.0.1.9.9 removes them.
 - `status` can't be a port name.
 
 ### What's new in 26.b.0.1.9.6
@@ -347,7 +373,7 @@ A module in assembly, `multiply.s` (26.b.0.1.9.7), is written in GNU `as` syntax
 
 `run(multiply)` finds `multiply.<ext>` in the working folder. There can be only one module per name: if `multiply.py` and `multiply.sg` are both present, Signet reports `multiply matches multiply.py, multiply.sg`.
 
-Before a module runs, Signet checks each connected value against its port's type and stops the run if one doesn't fit: `line 9: multiply.volts takes float, got text (from $volts)`. Numbers nest as `hex` ⊂ `int` ⊂ `real` ⊂ `num`, and the value counts, so a `num` that is real fits a `float::` port and a complex one doesn't. `hypercomplex` takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.
+Before a module runs, Signet checks each connected value against its port's type and stops the run if one doesn't fit: `line 9: multiply.volts takes float, got text (from $volts)`. Numbers nest as `hex` ⊂ `int` ⊂ `float` ⊂ `num`, and the value counts, so a `num` that is real fits a `float::` port and a complex one doesn't. `hypercomplex` takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.
 
 The same line can also declare the module's celerity and window:
 
@@ -446,7 +472,7 @@ v.write(t, x)
 
 ```
 signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
-       [--export-helpers DIR] [--connections] [--graph] [--sgx] [--toolchains] [-q] [--version]
+       [--export-helpers DIR] [--connections] [--graph] [--sgx [--sources]] [--toolchains] [-q] [--version]
 ```
 
 | Flag | Does |
@@ -458,15 +484,24 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--connections` | Prints the file's `connect()`s as JSON, without running it |
 | `--graph` | Prints the system as a Graphviz graph, without running it |
 | `--sgx` | Writes the file's System file, `<file>.sgx`, without running it |
+| `--sources` | With `--sgx`, puts each module's source in the System file too |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
-| `--version` | Prints the version and its date: `signet 26.b.0.1.9.8 (2026-12-06)` |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.9.9 (2026-12-10)` |
 
 With no file, `signet` starts the REPL.
 
 Exit codes: `0` means the file ran to the end, `1` means an error (the message names the line), and `2` means the code reached `break`.
 
 Both `.sg` and the older `.signet` extension are accepted. A System file (`.sgx`, `.sfx` or `.skx`) runs the wiring it holds, and `--check`, `--connections` and `--graph` read it too.
+
+### Editor support
+
+Signet's VS Code extension highlights, indents and folds `.sg` and `.signet` files. Every release attaches it to its [GitHub release](https://github.com/ddesai76/signet/releases) as `signet-<version>.vsix`: install that from VS Code's Extensions view, **…** menu, **Install from VSIX**. Once it's on the Visual Studio Marketplace and Open VSX, search for Signet in the Extensions view instead.
+
+Colours come from your theme. The extension also brings three of Starfire's: **Starfire Dark**, **Starfire Retro** and **Starfire NVIS**, under **Preferences: Color Theme**.
+
+`tools/vscode.py` builds it from Signet's own word lists, so its words always match the release; `tools/vscode-signet/` holds the files. Beside it, `tools/signet.gbnf` is a grammar of Signet for models that write code under a grammar (llama.cpp's GBNF).
 
 ### Lineage
 
@@ -492,7 +527,7 @@ $ signet
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.8 (2026-12-06)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.9 (2026-12-10)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -503,7 +538,7 @@ signet> echo(v)
 line 3: v = [1, 2, 3]
 ```
 
-In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.8 (2026-12-06) on Linux x86_64, Python 3.12.3`.
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.9 (2026-12-10) on Linux x86_64, Python 3.12.3`.
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 
@@ -527,7 +562,9 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | `index(1)` | Counts indices from 1 instead of 0 |
 | `let name = value, let type:: name = value` | Declares a variable, with an optional type |
 | `lineage(s!)` | Prints the chain of modules and inputs that made a Signal |
+| `logo(), logo('mark.png', 1024)` | Writes the aeroshock grid as an SVG or PNG image |
 | `output(name, value)` | Writes an output of a module written in Signet |
+| `plot(a, b, [title='…', style='…', panel='L', theme='…', label='…', units='…'])` | Draws one or two values on a page, in the browser |
 | `proper(s!)` | A Signal on the System's own axis, undoing sync and celerity overrides |
 | `return v` | Leaves a function or subprocess, giving v |
 | `route(v, exit, [a, b]), route(s!, merge, [t!, u!])` | Sends one value to several inputs; appends Signals |
@@ -545,7 +582,7 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | `$name` | A parameter, given with --param name=value |
 | `ab value` | Marks a source as a parameter, file or written value (ablative, from) |
 | `ad module.input` | Marks a module input (allative, toward) |
-| `autorun` | Whether Starfire's AUTORUN is on |
+| `autorun` | Whether the Starfire point's AUTORUN is on |
 | `column(file, name)` | A CSV file's column, as a series |
 | `complete(p), failed(p), broken(p), running(p)` | Whether a point's run is in that state |
 | `ex s!` | Marks a source as a Signal (elative, out of) |
@@ -577,7 +614,7 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | `a and b, a or b, not a` | Boolean logic |
 | `a befits b` | Whether a fits b's type |
 | `x belongs r` | Whether x lies in a range, or is in a vector |
-| `demultiplex(bus.field!)` | One field of a bus |
+| `demultiplex(bus.field)` | One field of a bus |
 | `multiplex(a!, b!)` | Bundles Signals into a bus |
 | `a xor b` | Exclusive or, of Booleans or bits |
 
@@ -648,14 +685,14 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | Command | Does |
 |---|---|
 | `mat2series(m, axis), mat2series(m, axis, at)` | A series out of a matrix: the strongest cells, or the line through at |
-| `peak(t, axis)` | The strongest cell's coordinate on an axis |
+| `peak(s), peak(t, axis)` | The strongest value's coordinate: a series' or vector's, or a named array's on an axis |
 | `region(t, id)` | Only one region's cells |
 | `regions(t)` | The regions' IDs |
 | `series2mat(a, b)` | A matrix from two series |
 | `series2tens(a, b, c)` | A tensor from three series |
 | `series2tess(a, b, c, d)` | A tessar from four series |
 | `signature(t)` | The occupied cells, cropped to their bounding box |
-| `support(t), support(t, axis)` | How far the occupied cells reach, on every axis or one |
+| `support(s), support(t), support(t, axis)` | How far the values reach: a series' or vector's, or a named array's on every axis or one |
 | `tens2series(t, axis), tens2series(t, axis, at)` | A series out of a tensor |
 | `tess2series(t, axis), tess2series(t, axis, at)` | A series out of a tessar |
 
@@ -676,7 +713,7 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | `bool` | true or false |
 | `bus` | A bundle of Signals |
 | `complex` | A complex number |
-| `float` | A floating-point number |
+| `float` | A floating-point number, or an int |
 | `hex` | An unsigned 32-bit integer, shown in base 16 |
 | `hypercomplex` | A real, complex or quaternion number |
 | `int` | An integer |
@@ -684,7 +721,6 @@ Names, functions and connections carry from one entry to the next. A block runs 
 | `num` | A real or complex number |
 | `quaternion` | w + xi + yj + zk |
 | `range` | {lo, hi} |
-| `real` | An int or a float |
 | `series::domain::float` | Values against an axis; also complex and quaternion |
 | `stream::domain::float` | Samples that arrive while their source runs |
 | `tensor::float, tensor::complex` | A 3-D array with named axes |

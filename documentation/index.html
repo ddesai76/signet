@@ -15,13 +15,14 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.8</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.9</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
+<li class="l3"><a href="#whats-new-0199">What's new in 26.b.0.1.9.9</a></li>
 <li class="l3"><a href="#whats-new-0198">What's new in 26.b.0.1.9.8</a></li>
 <li class="l3"><a href="#whats-new-0197">What's new in 26.b.0.1.9.7</a></li>
 <li class="l3"><a href="#whats-new-0196">What's new in 26.b.0.1.9.6</a></li>
@@ -34,6 +35,7 @@
 <li class="l2"><a href="#modules">Modules</a></li>
 <li class="l3"><a href="#helpers">Helpers</a></li>
 <li class="l2"><a href="#command-line">Command line</a></li>
+<li class="l3"><a href="#editor-support">Editor support</a></li>
 <li class="l3"><a href="#lineage">Lineage</a></li>
 <li class="l3"><a href="#the-repl">The REPL</a></li>
 <li class="l2"><a href="#commands">Commands</a></li>
@@ -45,10 +47,10 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation · 26.b.0.1.9.8</p>
+<p>Documentation · 26.b.0.1.9.9</p>
 </header>
 
-<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.8) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.9) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
 <p><span class="sn">Signet</span> was initially developed for <a href="../starfire">Starfire</a>, a graphical environment for test engineering and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.</p>
 <p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The <span class="sn">Signet</span> Programming Language</em></a> (Daniel Desai, 2026). </p>
 <h2 id="contents">Contents</h2>
@@ -95,6 +97,10 @@
 <tr>
 <td><code>signet-tests/</code></td>
 <td>The regression suite: every example in the book, and every case added since</td>
+</tr>
+<tr>
+<td><code>tools/</code></td>
+<td>The VS Code extension (<code>vscode.py</code> builds it into <code>vscode-signet/</code>) and <code>signet.gbnf</code>, Signet's grammar for constrained generation</td>
 </tr>
 </tbody>
 </table>
@@ -161,14 +167,65 @@ next k
 f(x) = x**2 + 1                       # Short form of function … end function
 let v = map(f, [1, 2, 3])
 
-connect(v, plot.y)                    # Give a module's input a value
-run(plot)
-lineage(plot.figure!)                 # Print the chain that made a Signal
+connect(v, chart.y)                   # Give a module's input a value
+run(chart)
+lineage(chart.figure!)                # Print the chain that made a Signal
+plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 </code></pre>
-<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>real</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>matrix::&lt;float|complex&gt;</code>, <code>tensor::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
-<p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code>, ablative <code>ab</code> or allative <code>ad</code>. The Finnish-style endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> still run but are deprecated (26.b.0.1.9.7): <span class="sn">Signet</span> warns and names the prefix to write instead.</p>
+<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>matrix::&lt;float|complex&gt;</code>, <code>tensor::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
+<p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code>, ablative <code>ab</code> or allative <code>ad</code>. The Finnish-style endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are gone (26.b.0.1.9.9): <span class="sn">Signet</span> stops and names the prefix to write instead.</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
+<h3 id="whats-new-0199">What's new in 26.b.0.1.9.9</h3>
+<p>The last release that changes the language before 27.1 freezes it: the cleanup finishes, and <code>plot</code> draws Signals in the browser.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>plot(s!)</code></td>
+<td>Draws one or two values, Signals or not, on a page: <code>plot(20:x!, 20:v!, [title='Shot', style='scatter', panel='R', label='Radar'])</code>. What it draws follows the type: a series against its domain, a complex vector as a path, a matrix as a heat map, a tensor or tessar as a cuboid of cells (a tessar's 4th axis as colour), a quaternion series as its attitude, a 3-D path, a mesh (<code>style='mesh'</code>: rows of complex nodes shaded by a vector), text in the page's header. Options: <code>title</code>, <code>style</code> (<code>auto</code>, <code>3D</code>, <code>line</code>, <code>scatter</code>, <code>xy</code>, <code>heat</code>, <code>mesh</code>), <code>panel</code> (<code>L</code>, <code>R</code>), <code>theme</code> (<code>Dark</code>, <code>B/W</code>, <code>Retro</code>, <code>NVIS</code>), <code>label</code>, <code>units</code></td>
+</tr>
+<tr>
+<td>Pages</td>
+<td><code>plot()</code> lines with the same <code>title</code> make one page, of up to two panels; a line without a title is a page of its own</td>
+</tr>
+<tr>
+<td>From the command line</td>
+<td>Each page is written as <code>&lt;title&gt;.plot.json</code>, and, when Python's <code>plotly</code> is installed, as <code>&lt;title&gt;.html</code>, which works offline. In Starfire, each page is a test point of its own, drawn in a PL- tab</td>
+</tr>
+<tr>
+<td><code>logo()</code></td>
+<td>Writes the aeroshock grid, the heated shock layer on the book's cover, as <code>logo.svg</code>; <code>logo('mark.png', 1024)</code> writes a PNG that many pixels square</td>
+</tr>
+<tr>
+<td><code>peak</code> and <code>support</code> on a series or vector</td>
+<td><code>peak(s)</code>, the domain coordinate of the strongest value; <code>support(s)</code>, how far the values reach, as on a named array. On a vector, along its index</td>
+</tr>
+<tr>
+<td><code>--sgx --sources</code></td>
+<td>Puts each module's source in the System file; a module that isn't in the folder is then read from it</td>
+</tr>
+<tr>
+<td>A Python series of tuples</td>
+<td>A quaternion series written as <code>(w, x, y, z)</code> tuples, at a port declared <code>series::&lt;domain&gt;::quaternion</code>, is stored as one</td>
+</tr>
+</tbody>
+</table>
+<p>Changes from the first edition (each old form stops with an error naming the new one):</p>
+<ul>
+<li><code>!</code> only in code: <code>messenger.output.sig</code> stops with <code>write messenger.output! (.sig is the file name)</code>. Text, comments and the command line keep file names.</li>
+<li>A bus field is the Signal's name without <code>!</code>: <code>multiplex(sensor.watts!)</code> makes the field <code>sensor.watts</code>, read with <code>demultiplex(dash.sensor.watts)</code>. A bus written before 0.1.9.9 still reads. In a module other than Python, <code>bus["watts.sig"]</code> becomes <code>bus["watts"]</code>.</li>
+<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are gone: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name. <code>sta</code>, <code>lta</code>, <code>lle</code> and <code>lla</code> can be port names again.</li>
+<li>Keywords are lower case: <code>TRUE</code> stops with <code>keywords are lower case: true</code>.</li>
+<li><code>real::</code> is gone: write <code>float::</code>.</li>
+<li><code>plot</code> and <code>logo</code> are reserved words. A module named <code>plot</code> stops with <code>plot is reserved: rename the module, such as chart</code>.</li>
+<li><code>!=</code> says <code>not equal is /=</code>, and <code>else if</code> says <code>write elseif</code>.</li>
+</ul>
 <h3 id="whats-new-0198">What's new in 26.b.0.1.9.8</h3>
 <p>Math, and a way back from <code>sync</code>.</p>
 <table>
@@ -274,7 +331,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 <li><code>celerity</code>, <code>sync</code> and <code>status</code> are reserved words: rename a variable called any of them.</li>
 <li><code>matrix</code> and <code>tensor</code> are type words, and <code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code> and <code>tens2series</code> are built in, so none can be a variable name.</li>
 <li>A bare <code>end</code> names its block: write <code>end if</code>, <code>end when</code>, <code>end function</code> or <code>end subprocess</code> (<code>line 9: end needs its block word: end if</code>).</li>
-<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are deprecated: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name.</li>
+<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are deprecated: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name. 26.b.0.1.9.9 removes them.</li>
 <li><code>status</code> can't be a port name.</li>
 </ul>
 <h3 id="whats-new-0196">What's new in 26.b.0.1.9.6</h3>
@@ -363,7 +420,7 @@ lineage(plot.figure!)                 # Print the chain that made a Signal
 </tr>
 </tbody>
 </table>
-<p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. They work on matrices, tensors and tessars (26.b.0.1.9.7); series and vectors are planned.</p>
+<p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. They work on matrices, tensors and tessars (26.b.0.1.9.7), and <code>peak</code> and <code>support</code> on series and vectors too (26.b.0.1.9.9).</p>
 <h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5; lattice 26.b.0.1.9.6)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
@@ -629,7 +686,7 @@ signals.watts = signals.volts * signals.amps   # Writes multiply.watts!
 </code></pre>
 <p>A module in assembly, <code>multiply.s</code> (26.b.0.1.9.7), is written in GNU <code>as</code> syntax and runs through the C preprocessor, so one file can hold code for more than one processor in <code>#if defined(__x86_64__)</code> and <code>#if defined(__aarch64__)</code> blocks. Its port line starts with <code>//</code>, and it calls the C helper's functions by name (<code>signet_get_double</code>, <code>signet_put_double</code>, …; a vector comes back through <code>signet_get_doubles_ptr(name, &amp;n)</code>). <code>SIGNET_SYM(main)</code> from <code>signet_asm.h</code> adds the underscore macOS expects. Signet builds it with the C compiler and links the C helper in.</p>
 <p><code>run(multiply)</code> finds <code>multiply.&lt;ext&gt;</code> in the working folder. There can be only one module per name: if <code>multiply.py</code> and <code>multiply.sg</code> are both present, <span class="sn">Signet</span> reports <code>multiply matches multiply.py, multiply.sg</code>.</p>
-<p>Before a module runs, <span class="sn">Signet</span> checks each connected value against its port's type and stops the run if one doesn't fit: <code>line 9: multiply.volts takes float, got text (from $volts)</code>. Numbers nest as <code>hex</code> ⊂ <code>int</code> ⊂ <code>real</code> ⊂ <code>num</code>, and the value counts, so a <code>num</code> that is real fits a <code>float::</code> port and a complex one doesn't. <code>hypercomplex</code> takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.</p>
+<p>Before a module runs, <span class="sn">Signet</span> checks each connected value against its port's type and stops the run if one doesn't fit: <code>line 9: multiply.volts takes float, got text (from $volts)</code>. Numbers nest as <code>hex</code> ⊂ <code>int</code> ⊂ <code>float</code> ⊂ <code>num</code>, and the value counts, so a <code>num</code> that is real fits a <code>float::</code> port and a complex one doesn't. <code>hypercomplex</code> takes reals, complexes and quaternions. Vectors, series and streams are checked by element type and domain. A port with no type takes anything.</p>
 <p>The same line can also declare the module's celerity and window:</p>
 <pre><code class="language-python"># signet: celerity 100, window 1024, in vector::float::v, out float::total
 from signet import signals
@@ -784,7 +841,7 @@ v.write(t, x)
 </code></pre>
 <h2 id="command-line">Command line</h2>
 <pre><code class="language-plaintext">signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
-       [--export-helpers DIR] [--connections] [--graph] [--sgx] [--toolchains] [-q] [--version]
+       [--export-helpers DIR] [--connections] [--graph] [--sgx [--sources]] [--toolchains] [-q] [--version]
 </code></pre>
 <table>
 <thead>
@@ -823,6 +880,10 @@ v.write(t, x)
 <td>Writes the file's System file, <code>&lt;file&gt;.sgx</code>, without running it</td>
 </tr>
 <tr>
+<td><code>--sources</code></td>
+<td>With <code>--sgx</code>, puts each module's source in the System file too</td>
+</tr>
+<tr>
 <td><code>--toolchains</code></td>
 <td>Lists the module languages this machine can run or build, with versions</td>
 </tr>
@@ -832,13 +893,17 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.9.8 (2026-12-06)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.9.9 (2026-12-10)</code></td>
 </tr>
 </tbody>
 </table>
 <p>With no file, <code>signet</code> starts the REPL.</p>
 <p><strong>Exit codes:</strong> <code>0</code> means the file ran to the end, <code>1</code> means an error (the message names the line), and <code>2</code> means the code reached <code>break</code>.</p>
 <p>Both <code>.sg</code> and the older <code>.signet</code> extension are accepted. A System file (<code>.sgx</code>, <code>.sfx</code> or <code>.skx</code>) runs the wiring it holds, and <code>--check</code>, <code>--connections</code> and <code>--graph</code> read it too.</p>
+<h3 id="editor-support">Editor support</h3>
+<p>Signet's VS Code extension highlights, indents and folds <code>.sg</code> and <code>.signet</code> files. Every release attaches it to its <a href="https://github.com/ddesai76/signet/releases">GitHub release</a> as <code>signet-&lt;version&gt;.vsix</code>: install that from VS Code's Extensions view, <strong>…</strong> menu, <strong>Install from VSIX</strong>. Once it's on the Visual Studio Marketplace and Open VSX, search for Signet in the Extensions view instead.</p>
+<p>Colours come from your theme. The extension also brings three of Starfire's: <strong>Starfire Dark</strong>, <strong>Starfire Retro</strong> and <strong>Starfire NVIS</strong>, under <strong>Preferences: Color Theme</strong>.</p>
+<p><code>tools/vscode.py</code> builds it from Signet's own word lists, so its words always match the release; <code>tools/vscode-signet/</code> holds the files. Beside it, <code>tools/signet.gbnf</code> is a grammar of Signet for models that write code under a grammar (llama.cpp's GBNF).</p>
 <h3 id="lineage">Lineage</h3>
 <pre><code class="language-console">$ signet --lineage performance_test.report!
 performance_test.report! = true  bool  made by chamber:performance_test.report at …, stamp ok
@@ -856,7 +921,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.8 (2026-12-06)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.9 (2026-12-10)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -866,7 +931,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.8 (2026-12-06) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.9 (2026-12-10) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="commands">Commands</h2>
 <h3 id="commands-statements">Statements</h3>
@@ -935,8 +1000,16 @@ line 3: v = [1, 2, 3]
 <td>Prints the chain of modules and inputs that made a Signal</td>
 </tr>
 <tr>
+<td><code>logo(), logo('mark.png', 1024)</code></td>
+<td>Writes the aeroshock grid as an SVG or PNG image</td>
+</tr>
+<tr>
 <td><code>output(name, value)</code></td>
 <td>Writes an output of a module written in Signet</td>
+</tr>
+<tr>
+<td><code>plot(a, b, [title='…', style='…', panel='L', theme='…', label='…', units='…'])</code></td>
+<td>Draws one or two values on a page, in the browser</td>
 </tr>
 <tr>
 <td><code>proper(s!)</code></td>
@@ -999,7 +1072,7 @@ line 3: v = [1, 2, 3]
 </tr>
 <tr>
 <td><code>autorun</code></td>
-<td>Whether Starfire&#x27;s AUTORUN is on</td>
+<td>Whether the Starfire point&#x27;s AUTORUN is on</td>
 </tr>
 <tr>
 <td><code>column(file, name)</code></td>
@@ -1108,7 +1181,7 @@ line 3: v = [1, 2, 3]
 <td>Whether x lies in a range, or is in a vector</td>
 </tr>
 <tr>
-<td><code>demultiplex(bus.field!)</code></td>
+<td><code>demultiplex(bus.field)</code></td>
 <td>One field of a bus</td>
 </tr>
 <tr>
@@ -1338,8 +1411,8 @@ line 3: v = [1, 2, 3]
 <td>A series out of a matrix: the strongest cells, or the line through at</td>
 </tr>
 <tr>
-<td><code>peak(t, axis)</code></td>
-<td>The strongest cell&#x27;s coordinate on an axis</td>
+<td><code>peak(s), peak(t, axis)</code></td>
+<td>The strongest value&#x27;s coordinate: a series&#x27; or vector&#x27;s, or a named array&#x27;s on an axis</td>
 </tr>
 <tr>
 <td><code>region(t, id)</code></td>
@@ -1366,8 +1439,8 @@ line 3: v = [1, 2, 3]
 <td>The occupied cells, cropped to their bounding box</td>
 </tr>
 <tr>
-<td><code>support(t), support(t, axis)</code></td>
-<td>How far the occupied cells reach, on every axis or one</td>
+<td><code>support(s), support(t), support(t, axis)</code></td>
+<td>How far the values reach: a series&#x27; or vector&#x27;s, or a named array&#x27;s on every axis or one</td>
 </tr>
 <tr>
 <td><code>tens2series(t, axis), tens2series(t, axis, at)</code></td>
@@ -1433,7 +1506,7 @@ line 3: v = [1, 2, 3]
 </tr>
 <tr>
 <td><code>float</code></td>
-<td>A floating-point number</td>
+<td>A floating-point number, or an int</td>
 </tr>
 <tr>
 <td><code>hex</code></td>
@@ -1462,10 +1535,6 @@ line 3: v = [1, 2, 3]
 <tr>
 <td><code>range</code></td>
 <td>{lo, hi}</td>
-</tr>
-<tr>
-<td><code>real</code></td>
-<td>An int or a float</td>
 </tr>
 <tr>
 <td><code>series::domain::float</code></td>

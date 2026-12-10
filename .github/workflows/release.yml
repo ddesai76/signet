@@ -1,11 +1,13 @@
 # release.yml:    PUBLISH SIGNET TO PYPI (signet-lang) FROM A TAG, ONCE THE REGRESSION PASSES
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-11-29
-# VERSION:        26.b.0.1.8.6
+# UPDATED:        2026-12-07
+# VERSION:        26.b.0.1.9.9
 #
 # Release: bump VERSION, signet.py and pyproject.toml together, then `git tag v<VERSION> && git push --tags`.
 # One-time setup on pypi.org: add this repo as a trusted publisher for signet-lang (workflow release.yml,
 # environment pypi), and create the pypi environment in the repo's settings. No token is stored.
+# The VS Code extension goes on the tag's GitHub release; with VSCE_PAT and OVSX_PAT secrets set, also on the
+# Visual Studio Marketplace (publisher signet-lang) and Open VSX.
 
 name: release
 on:
@@ -38,6 +40,33 @@ jobs:
         with:
           name: pypi
           path: dist/
+
+  vscode:
+    needs: regress
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build the VS Code extension and attach it to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(cat VERSION)"
+          python3 tools/vscode.py "signet-$V.vsix"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Signet $V" --notes "Signet $V"
+          gh release upload "$GITHUB_REF_NAME" "signet-$V.vsix" --clobber
+      - name: Publish to the Visual Studio Marketplace and Open VSX (when their tokens are set)
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          V="$(cat VERSION)"
+          [ -z "$VSCE_PAT" ] || npx --yes @vscode/vsce publish --packagePath "signet-$V.vsix" -p "$VSCE_PAT"
+          [ -z "$OVSX_PAT" ] || npx --yes ovsx publish "signet-$V.vsix" -p "$OVSX_PAT"
 
   publish:
     needs: build
