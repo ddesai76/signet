@@ -76,6 +76,9 @@ jobs:
         run: python3 signet-tests/regress.py .
       - name: regress.py on the pipx install (signet-lang)
         shell: bash
+        env:                    # pipx 1.20 won't use the runner's shared /opt/pipx
+          PIPX_HOME: ${{ runner.temp }}/pipx
+          PIPX_BIN_DIR: ${{ runner.temp }}/pipx-bin
         run: |
           python3 -m pip install pipx
           python3 -m pipx install .
