@@ -5,6 +5,8 @@
   "version": "26.0.99",
   "publisher": "signet-lang",
   "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://signet-lang.org",
   "repository": {
     "type": "git",
     "url": "https://github.com/ddesai76/signet"
@@ -28,7 +30,11 @@
           ".sg",
           ".signet"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icon.png",
+          "dark": "./icon.png"
+        }
       }
     ],
     "grammars": [
