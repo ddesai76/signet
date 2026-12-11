@@ -148,7 +148,7 @@ def _vsc_files() -> dict:
                "grammars": [{"language": "signet", "scopeName": "source.signet", "path": "./syntaxes/signet.tmLanguage.json"}],
                "themes": [{"label": _VSC_THEMES[k][0], "uiTheme": "vs-dark", "path": f"./themes/starfire-{k}.json"} for k in _VSC_THEMES]}}
     readme = (f"# Signet for VS Code\n\nHighlighting, indenting and folding for Signet (`.sg`, `.signet`), version {signet.VERSION}. "
-              "Colours come from your theme. Three of Starfire's themes come with it: Starfire Dark, Starfire Retro and "
+              "Colors come from your theme. Three of Starfire's themes come with it: Starfire Dark, Starfire Retro and "
               "Starfire NVIS (Preferences: Color Theme).\n\nBuilt by tools/vscode.py in the Signet repo.\n")
     j = lambda d: json.dumps(d, indent=2, ensure_ascii=False) + "\n"
     out = {"package.json": j(pkg), "language-configuration.json": j(lang), "syntaxes/signet.tmLanguage.json": j(_vsc_grammar()),
