@@ -22,14 +22,8 @@
 <li class="l2"><a href="#hello-signal">Hello, Signal</a></li>
 <li class="l2"><a href="#signals">Signals</a></li>
 <li class="l2"><a href="#the-language-at-a-glance">The language at a glance</a></li>
-<li class="l3"><a href="#whats-new-0199">What's new in 26.b.0.1.9.9</a></li>
-<li class="l3"><a href="#whats-new-0198">What's new in 26.b.0.1.9.8</a></li>
-<li class="l3"><a href="#whats-new-0197">What's new in 26.b.0.1.9.7</a></li>
-<li class="l3"><a href="#whats-new-0196">What's new in 26.b.0.1.9.6</a></li>
-<li class="l3"><a href="#whats-new-0195">What's new in 26.b.0.1.9.5</a></li>
-<li class="l3"><a href="#whats-new-0194">What's new in 26.b.0.1.9.4</a></li>
+<li class="l3"><a href="#whats-new">What's new</a></li>
 <li class="l3"><a href="#tessar">Tessar</a></li>
-<li class="l3"><a href="#whats-new">What's new in 26.b.0.1.9</a></li>
 <li class="l3"><a href="#celerity-and-window">Celerity and window</a></li>
 <li class="l3"><a href="#quaternions-elseif-and-base">Quaternions, elseif and base</a></li>
 <li class="l2"><a href="#modules">Modules</a></li>
@@ -176,8 +170,9 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code>, ablative <code>ab</code> or allative <code>ad</code>. The Finnish-style endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are gone (26.b.0.1.9.9): <span class="sn">Signet</span> stops and names the prefix to write instead.</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
-<h3 id="whats-new-0199">What's new in 26.b.0.1.9.9</h3>
-<p>The last release that changes the language before 27.1 freezes it: the cleanup finishes, and <code>plot</code> draws Signals in the browser.</p>
+<h3 id="whats-new">What's new</h3>
+<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.9, the last release that changes the language before 27.1 freezes it.</p>
+<p><strong>Plots</strong></p>
 <table>
 <thead>
 <tr>
@@ -188,7 +183,7 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <tbody>
 <tr>
 <td><code>plot(s!)</code></td>
-<td>Draws one or two values, Signals or not, on a page: <code>plot(20:x!, 20:v!, [title='Shot', style='scatter', panel='R', label='Radar'])</code>. What it draws follows the type: a series against its domain, a complex vector as a path, a matrix as a heat map, a tensor or tessar as a cuboid of cells (a tessar's 4th axis as colour), a quaternion series as its attitude, a 3-D path, a mesh (<code>style='mesh'</code>: rows of complex nodes shaded by a vector), text in the page's header. Options: <code>title</code>, <code>style</code> (<code>auto</code>, <code>3D</code>, <code>line</code>, <code>scatter</code>, <code>xy</code>, <code>heat</code>, <code>mesh</code>), <code>panel</code> (<code>L</code>, <code>R</code>), <code>theme</code> (<code>Dark</code>, <code>B/W</code>, <code>Retro</code>, <code>NVIS</code>), <code>label</code>, <code>units</code></td>
+<td>Draws one or two values, Signals or not, on a page: <code>plot(20:x!, 20:v!, [title='Shot', style='scatter', panel='R', label='Radar'])</code>. What it draws follows the type: a series against its domain, a complex vector as a path, a matrix as a heat map, a tensor or tessar as a cuboid of cells (a tessar's 4th axis as color), a quaternion series as its attitude, a 3-D path, a mesh (<code>style='mesh'</code>: rows of complex nodes shaded by a vector), text in the page's header. Options: <code>title</code>, <code>style</code> (<code>auto</code>, <code>3D</code>, <code>line</code>, <code>scatter</code>, <code>xy</code>, <code>heat</code>, <code>mesh</code>), <code>panel</code> (<code>L</code>, <code>R</code>), <code>theme</code> (<code>Dark</code>, <code>B/W</code>, <code>Retro</code>, <code>NVIS</code>), <code>label</code>, <code>units</code></td>
 </tr>
 <tr>
 <td>Pages</td>
@@ -202,32 +197,56 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <td><code>logo()</code></td>
 <td>Writes the aeroshock grid, the heated shock layer on the book's cover, as <code>logo.svg</code>; <code>logo('mark.png', 1024)</code> writes a PNG that many pixels square</td>
 </tr>
+</tbody>
+</table>
+<p><strong>Named arrays</strong></p>
+<table>
+<thead>
 <tr>
-<td><code>peak</code> and <code>support</code> on a series or vector</td>
-<td><code>peak(s)</code>, the domain coordinate of the strongest value; <code>support(s)</code>, how far the values reach, as on a named array. On a vector, along its index</td>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tessar::float</code>, <code>tessar::complex</code></td>
+<td>A dense 4-D array with named axes. See <a href="#tessar">Tessar</a></td>
 </tr>
 <tr>
-<td><code>--sgx --sources</code></td>
-<td>Puts each module's source in the System file; a module that isn't in the folder is then read from it</td>
+<td><code>matrix::</code>, <code>tensor::</code></td>
+<td>The same with two or three axes</td>
 </tr>
 <tr>
-<td>A Python series of tuples</td>
-<td>A quaternion series written as <code>(w, x, y, z)</code> tuples, at a port declared <code>series::&lt;domain&gt;::quaternion</code>, is stored as one</td>
+<td><code>series2tess</code>, <code>tess2series</code>, <code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code>, <code>tens2series</code></td>
+<td>Make a tessar, matrix or tensor from series, and read a series back out of one</td>
+</tr>
+<tr>
+<td><code>peak</code>, <code>support</code>, <code>signature</code></td>
+<td>The strongest cell, the reach of the occupied cells, and those cells' values cropped to their bounding box, at every rank. <code>peak(s)</code> and <code>support(s)</code> work on a series (along its domain) and a vector (along its index) too</td>
+</tr>
+<tr>
+<td><code>regions(t)</code>, <code>region(t, id)</code></td>
+<td>A named array may name groups of its occupied cells, each with an ID, such as the targets one sensor sees; <code>region(t, id)</code> is one of them on its own</td>
+</tr>
+<tr>
+<td><code>m[i, j]</code>, <code>size(m)</code>, <code>transpose(m)</code>, <code>m * n</code></td>
+<td>Read a cell, give the axis lengths, swap a matrix's axes, multiply two matrices</td>
+</tr>
+<tr>
+<td><code>sync</code>, <code>window</code></td>
+<td>Act on a named array's domain axis, as on a series'</td>
+</tr>
+<tr>
+<td>Lattice marker</td>
+<td>A tessar can say its data lies on the D4 lattice, a checkerboard of cells: <code>"lattice": {"type": "D4", "parity": 0}</code>. Written with <code>signals.tessar(…, lattice={"type": "D4", "parity": 0})</code> in Python and <code>tessar(…; lattice=Dict("type" =&gt; "D4", "parity" =&gt; 0))</code> in Julia</td>
+</tr>
+<tr>
+<td>Printing a named array</td>
+<td><code>echo</code> and the REPL show its shape, not every cell: <code>tessar::float 40x64x8x32 (distance, azimuth, altitude, doppler), 1 region</code></td>
 </tr>
 </tbody>
 </table>
-<p>Changes from the first edition (each old form stops with an error naming the new one):</p>
-<ul>
-<li><code>!</code> only in code: <code>messenger.output.sig</code> stops with <code>write messenger.output! (.sig is the file name)</code>. Text, comments and the command line keep file names.</li>
-<li>A bus field is the Signal's name without <code>!</code>: <code>multiplex(sensor.watts!)</code> makes the field <code>sensor.watts</code>, read with <code>demultiplex(dash.sensor.watts)</code>. A bus written before 0.1.9.9 still reads. In a module other than Python, <code>bus["watts.sig"]</code> becomes <code>bus["watts"]</code>.</li>
-<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are gone: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name. <code>sta</code>, <code>lta</code>, <code>lle</code> and <code>lla</code> can be port names again.</li>
-<li>Keywords are lower case: <code>TRUE</code> stops with <code>keywords are lower case: true</code>.</li>
-<li><code>real::</code> is gone: write <code>float::</code>.</li>
-<li><code>plot</code> and <code>logo</code> are reserved words. A module named <code>plot</code> stops with <code>plot is reserved: rename the module, such as chart</code>.</li>
-<li><code>!=</code> says <code>not equal is /=</code>, and <code>else if</code> says <code>write elseif</code>.</li>
-</ul>
-<h3 id="whats-new-0198">What's new in 26.b.0.1.9.8</h3>
-<p>Math, and a way back from <code>sync</code>.</p>
+<p><strong>Math</strong></p>
 <table>
 <thead>
 <tr>
@@ -260,22 +279,9 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <td>Every one, value by value</td>
 <td>All of them work on vectors and in <code>map</code>, as <code>sin</code> does</td>
 </tr>
-<tr>
-<td><code>proper(s!)</code></td>
-<td>A Signal back on the System's own domain axis: undoes what <code>sync</code> and <code>celerity(module, n)</code> did to it on the way, hop by hop through its lineage. Proper time on a time series, proper length on a distance series, the first axis of a named array. See <a href="#celerity-and-window">Celerity and window</a></td>
-</tr>
-<tr>
-<td><code>--lineage</code></td>
-<td>Shows each hop's warp: <code>v: synced, x100</code>, and <code>celerity warp x100</code> on a Signal a module wrote under <code>celerity(module, n)</code></td>
-</tr>
 </tbody>
 </table>
-<p>Changes from the first edition:</p>
-<ul>
-<li><code>exp</code>, <code>ln</code>, <code>log</code>, <code>sinh</code>, <code>cosh</code>, <code>tanh</code>, <code>asinh</code>, <code>acosh</code>, <code>atanh</code>, <code>atan2</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>mod</code> and <code>proper</code> are built in, so none can be a variable name: rename one called any of them.</li>
-</ul>
-<h3 id="whats-new-0197">What's new in 26.b.0.1.9.7</h3>
-<p>This is the first release allowed to change what the book's first edition prints; each change below says what to write instead. An old form that no longer runs stops with an error naming the new one; the case endings still run, with a warning.</p>
+<p><strong>Celerity</strong> (see <a href="#celerity-and-window">Celerity and window</a>)</p>
 <table>
 <thead>
 <tr>
@@ -285,111 +291,87 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 </thead>
 <tbody>
 <tr>
-<td><code>matrix::</code>, <code>tensor::</code></td>
-<td>A tessar with two or three axes: one named array, of 2, 3 or 4 axes. See <a href="#tessar">Tessar</a></td>
+<td><code>celerity(1000)</code>, <code>celerity(gain, 50)</code></td>
+<td>Sets the system's celerity, in Hz, or one module's. A module set to its own writes series with their domain axis warped by the ratio of the two celerities</td>
 </tr>
 <tr>
-<td><code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code>, <code>tens2series</code></td>
-<td>Make a matrix or tensor from series, and read a series out of one, as <code>series2tess</code> and <code>tess2series</code> do for a tessar</td>
+<td><code>celerity 100</code>, <code>window 4096</code></td>
+<td>In a module's <code>signet:</code> line: its own celerity, and the most samples a vector or series input may hold</td>
 </tr>
 <tr>
-<td>Every rank</td>
-<td><code>peak</code>, <code>support</code>, <code>signature</code>, <code>regions</code> and <code>region</code> work on matrices, tensors and tessars; <code>m[i, j]</code> reads a cell, <code>size(m)</code> gives the axis lengths, <code>transpose(m)</code> swaps its axes and <code>m * n</code> multiplies two matrices</td>
+<td><code>sync(s!)</code></td>
+<td>On the line before a <code>connect</code> or <code>route</code> of <code>s!</code>: warps its domain axis to its destination's celerity. Without it, a series between modules of different celerities goes as written, with a warning naming the line</td>
 </tr>
 <tr>
-<td>Matrices and tensors in the helpers</td>
-<td><code>signals.matrix(…)</code> and <code>signals.tensor(…)</code> in Python; <code>matrix(…)</code> and <code>tensor(…)</code> in Julia (a <code>Grid{N}</code>, with <code>Tessar</code> as <code>Grid{4}</code>); <code>signet::Matrix</code> and <code>signet::Tensor</code> in C++ (<code>signet::Grid&lt;N&gt;</code>, with <code>signet::Tessar</code> as <code>Grid&lt;4&gt;</code>)</td>
+<td><code>proper(s!)</code></td>
+<td>A Signal back on the System's own domain axis: undoes what <code>sync</code> and <code>celerity(module, n)</code> did to it on the way, hop by hop through its lineage. <code>--lineage</code> shows each hop's warp: <code>v: synced, x100</code></td>
 </tr>
 <tr>
-<td>Assembly modules</td>
-<td>A module in GNU assembly, <code>multiply.s</code>, built by Signet with the C compiler and linked with the C helper: it calls <code>signet_get_double</code>, <code>signet_put_double</code> and the rest by name. See <a href="#modules">Modules</a></td>
+<td><code>melt(series)</code></td>
+<td>Writes a series at once as an ended stream Signal, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code></td>
 </tr>
 <tr>
-<td><code>--toolchains</code></td>
-<td>Lists Assembly, with the processor it builds for: <code>Assembly (x86-64)</code></td>
+<td><code>SIGNET_CELERITY</code></td>
+<td>Each module run gets its celerity (its own, set in the wiring, or the system's); unset when there is none. Read it with <code>signet.celerity()</code> (Python), <code>Signet.celerity()</code> (Julia), <code>signet::celerity()</code> (C++) or <code>signet_celerity()</code> (C)</td>
 </tr>
+</tbody>
+</table>
+<p><strong>Wiring and modules</strong></p>
+<table>
+<thead>
 <tr>
-<td><code>10:status!</code></td>
-<td>A test point's status, such as <code>'PASS'</code>, passed on as a Signal: <code>connect(10:status!, 20:verdict)</code> hands an operator's verdict to the next point. Starfire runs it; <code>connections()</code> lists those points under <code>"status"</code></td>
+<th>Feature</th>
+<th>What it does</th>
 </tr>
+</thead>
+<tbody>
 <tr>
-<td>System files</td>
-<td><code>signet wiring.sg --sgx</code> writes <code>wiring.sgx</code> without running anything: the wiring, each module's file, SHA-256 and ports, the connections and the timing. <code>signet wiring.sgx</code> runs it, and stops if a module has changed since. Starfire's <code>.sfx</code> and Skeira's <code>.skx</code> are the same format, and read the same way</td>
+<td>Run-time type checks</td>
+<td>Each connected value is checked against its port's type before the module runs (see Modules)</td>
 </tr>
 <tr>
 <td><code>let</code> takes what a port takes</td>
 <td><code>let vector::v = [1 + 2i, 3i]</code> works, as it does at a <code>vector::</code> port; so does a quaternion vector</td>
 </tr>
 <tr>
-<td>Printing a named array</td>
-<td><code>echo</code> and the REPL show a matrix, tensor or tessar's shape, not every cell: <code>tessar::float 40x64x8x32 (distance, azimuth, altitude, doppler), 1 region</code></td>
+<td><code>10:status!</code></td>
+<td>A test point's status, such as <code>'PASS'</code>, passed on as a Signal: <code>connect(10:status!, 20:verdict)</code> hands an operator's verdict to the next point. Starfire runs it; <code>connections()</code> lists those points under <code>"status"</code></td>
 </tr>
-</tbody>
-</table>
-<p>Changes from the first edition:</p>
-<ul>
-<li><code>celerity</code>, <code>sync</code> and <code>status</code> are reserved words: rename a variable called any of them.</li>
-<li><code>matrix</code> and <code>tensor</code> are type words, and <code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code> and <code>tens2series</code> are built in, so none can be a variable name.</li>
-<li>A bare <code>end</code> names its block: write <code>end if</code>, <code>end when</code>, <code>end function</code> or <code>end subprocess</code> (<code>line 9: end needs its block word: end if</code>).</li>
-<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are deprecated: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name. 26.b.0.1.9.9 removes them.</li>
-<li><code>status</code> can't be a port name.</li>
-</ul>
-<h3 id="whats-new-0196">What's new in 26.b.0.1.9.6</h3>
-<table>
-<thead>
 <tr>
-<th>Feature</th>
-<th>What it does</th>
+<td>Named arrays in the helpers</td>
+<td><code>signals.tessar(values, axes, regions)</code>, <code>signals.matrix(…)</code> and <code>signals.tensor(…)</code> in Python, regions as <code>{id: [(i, j, k, l), …]}</code> (a NumPy array keeps its axis order); <code>tessar(values, axes; regions)</code>, <code>matrix(…)</code> and <code>tensor(…)</code> in Julia, cells counted from 1 (a <code>Grid{N}</code>, with <code>Tessar</code> as <code>Grid{4}</code>); <code>signet::Tessar</code>, <code>signet::Matrix</code> and <code>signet::Tensor</code> in C++ (<code>signet::Grid&lt;N&gt;</code>, with <code>signet::Tessar</code> as <code>Grid&lt;4&gt;</code>)</td>
 </tr>
-</thead>
-<tbody>
 <tr>
 <td><code>signet::Tessar</code> in C++</td>
-<td><code>signet::in&lt;signet::Tessar&gt;("t")</code> reads a real tessar; <code>t.support("distance")</code>, <code>t.peak("doppler")</code>, <code>t.region(id)</code> and <code>t.regions()</code> work as they do in <span class="sn">Signet</span>, and <code>t.at(i, j, k, l)</code> reads one cell (NaN if empty)</td>
+<td><code>signet::in&lt;signet::Tessar&gt;("t")</code> reads one; <code>t.support("distance")</code>, <code>t.peak("doppler")</code>, <code>t.region(id)</code> and <code>t.regions()</code> work as they do in <span class="sn">Signet</span>, and <code>t.at(i, j, k, l)</code> reads one cell (NaN if empty). Read without copying: <code>t.data()</code> (the cells, axis 0 outermost), <code>t.extents()</code>, <code>t.units</code>, <code>t.lattice.type</code> and <code>.parity</code>. Complex tessars too: <code>t.is_complex()</code>, <code>t.cat(i, j, k, l)</code> (<code>{NaN, NaN}</code> if empty). <code>signet::out("t", t)</code> writes one, empty cells as <code>null</code></td>
 </tr>
 <tr>
 <td>C++23</td>
-<td><span class="sn">Signet</span> compiles C++ modules as C++23 (<code>-std=c++2b</code> on a compiler too old to call it that). Where the standard library has <code>std::mdspan</code>, <code>t.view()[i, j, k, l]</code> is the tessar's cells as a 4-D view</td>
+<td><span class="sn">Signet</span> compiles C++ modules as C++23 (<code>-std=c++2b</code> on a compiler too old to call it that). Where the standard library has <code>std::mdspan</code>, <code>t.view()[i, j, k, l]</code> is a tessar's cells as a 4-D view. A C++ module can <code>#include</code> a header kept beside it</td>
+</tr>
+<tr>
+<td>Assembly modules</td>
+<td>A module in GNU assembly, <code>multiply.s</code>, built by Signet with the C compiler and linked with the C helper: it calls <code>signet_get_double</code>, <code>signet_put_double</code> and the rest by name. See <a href="#modules">Modules</a></td>
 </tr>
 <tr>
 <td>Bridges</td>
 <td>A module that is still running can hand a changing tessar to another: <code>signals.bridge("r1.live", t)</code> in Python rewrites the file whole, and <code>signet::bridge("r1.live", t)</code> in C++ reads the latest (false until it exists). A bridge isn't a Signal: Signet doesn't see or stamp it</td>
 </tr>
 <tr>
-<td>Lattice marker</td>
-<td>A tessar can say its data lies on the D4 lattice, a checkerboard of cells: <code>"lattice": {"type": "D4", "parity": 0}</code> (see <a href="#tessar">Tessar</a>). Written with <code>signals.tessar(…, lattice={"type": "D4", "parity": 0})</code> in Python and <code>tessar(…; lattice=Dict("type" => "D4", "parity" => 0))</code> in Julia</td>
-</tr>
-<tr>
-<td>More of <code>signet::Tessar</code></td>
-<td>Read without copying: <code>t.data()</code> (the cells, axis 0 outermost), <code>t.extents()</code>, <code>t.units</code>, <code>t.lattice.type</code> and <code>.parity</code>. Complex tessars too: <code>t.is_complex()</code>, <code>t.cat(i, j, k, l)</code> (<code>{NaN, NaN}</code> if empty). <code>signet::out("t", t)</code> writes a tessar, empty cells as <code>null</code>. A C++ module can <code>#include</code> a header kept beside it</td>
-</tr>
-</tbody>
-</table>
-<h3 id="whats-new-0195">What's new in 26.b.0.1.9.5</h3>
-<table>
-<thead>
-<tr>
-<th>Feature</th>
-<th>What it does</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>regions(t)</code>, <code>region(t, id)</code></td>
-<td>A tessar may name groups of its occupied cells, each with an ID, such as the targets one sensor sees; <code>region(t, id)</code> is one of them on its own. See <a href="#tessar">Tessar</a></td>
-</tr>
-<tr>
-<td>Regions in the helpers</td>
-<td><code>signals.tessar(values, axes, regions)</code> in Python, regions as <code>{id: [(i, j, k, l), …]}</code>; <code>tessar(values, axes; regions)</code> in Julia, its cells counted from 1</td>
-</tr>
-<tr>
 <td>Python modules write a bus</td>
-<td><code>signals.write(port, value, "bus")</code> now accepts a bus, as <code>{name: {"value", "type"}}</code></td>
+<td><code>signals.write(port, value, "bus")</code> accepts a bus, as <code>{name: {"value", "type"}}</code></td>
+</tr>
+<tr>
+<td>A Python series of tuples</td>
+<td>A quaternion series written as <code>(w, x, y, z)</code> tuples, at a port declared <code>series::&lt;domain&gt;::quaternion</code>, is stored as one</td>
+</tr>
+<tr>
+<td>Julia helper on JSON.jl</td>
+<td><code>using Signet</code> reads and writes Signals with JSON.jl, or with JSON3 where only it is installed</td>
 </tr>
 </tbody>
 </table>
-<p><code>regions</code> and <code>region</code> are built in, so they can no longer be variable names.</p>
-<h3 id="whats-new-0194">What's new in 26.b.0.1.9.4</h3>
+<p><strong>Command line</strong></p>
 <table>
 <thead>
 <tr>
@@ -399,28 +381,52 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 </thead>
 <tbody>
 <tr>
-<td><code>tessar::float</code>, <code>tessar::complex</code></td>
-<td>A dense 4-D array with named axes; <code>tessar</code> is now a type word. See <a href="#tessar">Tessar</a></td>
+<td><code>signet</code> with no file</td>
+<td>The REPL: <span class="sn">Signet</span> a line at a time; a bare expression prints its value. <code>-q</code> leaves out the banner</td>
 </tr>
 <tr>
-<td><code>series2tess</code>, <code>tess2series</code></td>
-<td>Make a tessar from four series, and read a series back out of one</td>
+<td><code>--graph</code></td>
+<td>Prints the system as a Graphviz graph, without running it</td>
 </tr>
 <tr>
-<td><code>peak</code>, <code>support</code>, <code>signature</code></td>
-<td>A tessar's strongest cell, the reach of its occupied cells, and those cells' values cropped to their bounding hypercuboid</td>
+<td><code>--toolchains</code></td>
+<td>Lists the module languages this machine can run or build, with versions, and Assembly with the processor it builds for: <code>Assembly (x86-64)</code></td>
 </tr>
 <tr>
-<td><code>sync</code>, <code>window</code></td>
-<td>Act on a tessar's domain axis, as on a series'</td>
+<td><code>--version</code></td>
+<td>Prints the release date too</td>
 </tr>
 <tr>
-<td><code>Tessar</code> in the helpers</td>
-<td><code>signals.tessar(values, axes)</code> in Python (a NumPy array keeps its axis order) and <code>tessar(values, axes)</code> in Julia</td>
+<td><code>--check</code> warnings</td>
+<td><code>--check</code> also prints the celerity warnings, on stderr; the file is still ok</td>
+</tr>
+<tr>
+<td>System files</td>
+<td><code>signet wiring.sg --sgx</code> writes <code>wiring.sgx</code> without running anything: the wiring, each module's file, SHA-256 and ports, the connections and the timing. <code>signet wiring.sgx</code> runs it, and stops if a module has changed since. <code>--sources</code> puts each module's source in it too; a module that isn't in the folder is then read from it. Starfire's <code>.sfx</code> and Skeira's <code>.skx</code> are the same format, and read the same way</td>
+</tr>
+<tr>
+<td>Windows and macOS</td>
+<td>Supported, with a Windows installer (<code>build.ps1 -Installer</code>); a Python module runs with the Python on <code>PATH</code></td>
+</tr>
+<tr>
+<td>For tools such as Skeira</td>
+<td><code>signet.AST</code>, the version of the shape of <code>parse_signals()</code>'s nodes, beside <code>signet.API</code>; <code>timing()</code> gives each overridden module's warp factor; <code>connections()</code> marks a synced connect with <code>"sync": true</code>; <code>celerity_warnings()</code> lists the warnings without running</td>
 </tr>
 </tbody>
 </table>
-<p><code>peak</code>, <code>support</code> and <code>signature</code> are built in, so they can no longer be variable names. They work on matrices, tensors and tessars (26.b.0.1.9.7), and <code>peak</code> and <code>support</code> on series and vectors too (26.b.0.1.9.9).</p>
+<p><strong>Changes from the first edition</strong> (an old form stops with an error naming the new one):</p>
+<ul>
+<li><code>!</code> only in code: <code>messenger.output.sig</code> stops with <code>write messenger.output! (.sig is the file name)</code>. Text, comments and the command line keep file names.</li>
+<li>A bus field is the Signal's name without <code>!</code>: <code>multiplex(sensor.watts!)</code> makes the field <code>sensor.watts</code>, read with <code>demultiplex(dash.sensor.watts)</code>. A bus written before 26.b.0.1.9.9 still reads. In a module other than Python, <code>bus["watts.sig"]</code> becomes <code>bus["watts"]</code>.</li>
+<li>The case endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are gone: write <code>ex</code>, <code>ab</code> or <code>ad</code> before the name. <code>sta</code>, <code>lta</code>, <code>lle</code> and <code>lla</code> can be port names again.</li>
+<li>Keywords are lower case: <code>TRUE</code> stops with <code>keywords are lower case: true</code>.</li>
+<li><code>real::</code> is gone: write <code>float::</code>.</li>
+<li>A bare <code>end</code> names its block: write <code>end if</code>, <code>end when</code>, <code>end function</code> or <code>end subprocess</code> (<code>line 9: end needs its block word: end if</code>).</li>
+<li><code>!=</code> says <code>not equal is /=</code>, and <code>else if</code> says <code>write elseif</code>.</li>
+<li>New reserved words: <code>celerity</code>, <code>sync</code>, <code>status</code>, <code>plot</code> and <code>logo</code>; new type words: <code>tessar</code>, <code>matrix</code> and <code>tensor</code>. A module named <code>plot</code> stops with <code>plot is reserved: rename the module, such as chart</code>.</li>
+<li>New built-ins, so none can be a variable name: <code>peak</code>, <code>support</code>, <code>signature</code>, <code>regions</code>, <code>region</code>, <code>series2tess</code>, <code>tess2series</code>, <code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code>, <code>tens2series</code>, <code>exp</code>, <code>ln</code>, <code>log</code>, <code>sinh</code>, <code>cosh</code>, <code>tanh</code>, <code>asinh</code>, <code>acosh</code>, <code>atanh</code>, <code>atan2</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>mod</code> and <code>proper</code>.</li>
+<li><code>status</code> can't be a port name.</li>
+</ul>
 <h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5; lattice 26.b.0.1.9.6)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
@@ -484,86 +490,6 @@ for i = 0:length(regions(t)) - 1
     echo(regions(t)[i], support(r, "distance")[0], peak(r, "doppler"))
 next i</code></pre>
 <p>A tessar can carry an optional lattice marker, <code>"lattice": {"type": "D4", "parity": 0}</code>. A D4 tessar is a checkerboard: only cells whose indices, counted from 0, add up to a number of that parity (0 even, 1 odd) may be occupied, the rest staying <code>null</code>. This is how hyperdiamond, an independent C++ library for 4-D data on the D4 lattice, exchanges its data as an ordinary tessar. <span class="sn">Signet</span> refuses a D4 tessar with an occupied cell of the wrong parity, naming it (<code>line 7: perception.front! is D4 (parity 0) but cell [3, 0, 0, 0] is occupied</code>), and keeps the marker through stamps, <code>connect</code>, <code>route</code>, <code>region</code>, <code>sync</code> and <code>window</code>. <code>signature</code> flips the parity when its crop starts at an odd index sum, so every cell keeps its meaning. A D4 tessar's 1,000,000-cell limit counts only its lattice cells. With no marker, or <code>{"type": "Z4"}</code>, every cell may be occupied.</p>
-<h3 id="whats-new">What's new in 26.b.0.1.9</h3>
-<p>Since 26.b.0.1.7 (26.b.0.1.8.8 and 26.b.0.1.9 on PyPI carried only version bumps; what was listed for them arrives in 26.b.0.1.9):</p>
-<table>
-<thead>
-<tr>
-<th>Feature</th>
-<th>What it does</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>signet</code> with no file</td>
-<td>The REPL: <span class="sn">Signet</span> a line at a time; a bare expression prints its value. <code>-q</code> leaves out the banner</td>
-</tr>
-<tr>
-<td><code>--graph</code></td>
-<td>Prints the system as a Graphviz graph, without running it</td>
-</tr>
-<tr>
-<td><code>--toolchains</code></td>
-<td>Lists the module languages this machine can run or build, with versions</td>
-</tr>
-<tr>
-<td>Run-time type checks</td>
-<td>Each connected value is checked against its port's type before the module runs (see Modules)</td>
-</tr>
-<tr>
-<td>Windows and macOS</td>
-<td>Supported, with a Windows installer (<code>build.ps1 -Installer</code>); a Python module runs with the Python on <code>PATH</code></td>
-</tr>
-<tr>
-<td><code>--version</code></td>
-<td>Prints the release date too: <code>signet 26.b.0.1.9 (2026-12-01)</code></td>
-</tr>
-<tr>
-<td><code>celerity(1000)</code></td>
-<td>Sets the system's celerity, in Hz; <code>celerity(gain, 50)</code> sets one module's (see Celerity and window)</td>
-</tr>
-<tr>
-<td><code>celerity 100</code>, <code>window 4096</code></td>
-<td>In a module's <code>signet:</code> line: its own celerity, and the most samples a vector or series input may hold</td>
-</tr>
-<tr>
-<td><code>celerity(module, n)</code> takes effect</td>
-<td>The series the module writes have their domain axis warped by the ratio of the two celerities</td>
-</tr>
-<tr>
-<td><code>sync(s!)</code></td>
-<td>On the line before a <code>connect</code> or <code>route</code> of <code>s!</code>: warps its domain axis to its destination's celerity</td>
-</tr>
-<tr>
-<td>Celerity warning</td>
-<td>A series connected between modules of different celerities without <code>sync</code> prints a warning naming the line; the run goes on</td>
-</tr>
-<tr>
-<td><code>melt(series)</code></td>
-<td>Writes a series at once as an ended stream Signal, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code></td>
-</tr>
-<tr>
-<td><code>signet.AST</code></td>
-<td>The version of the shape of <code>parse_signals()</code>'s nodes, beside <code>signet.API</code> (for Skeira)</td>
-</tr>
-<tr>
-<td><code>SIGNET_CELERITY</code></td>
-<td>Each module run gets its celerity (its own, set in the wiring, or the system's); unset when there is none. Read it with <code>signet.celerity()</code> (Python), <code>Signet.celerity()</code> (Julia), <code>signet::celerity()</code> (C++) or <code>signet_celerity()</code> (C)</td>
-</tr>
-<tr>
-<td>Julia helper on JSON.jl</td>
-<td><code>using Signet</code> reads and writes Signals with JSON.jl, or with JSON3 where only it is installed</td>
-</tr>
-<tr>
-<td><code>--check</code> warnings</td>
-<td><code>--check</code> also prints the celerity warnings, on stderr; the file is still ok</td>
-</tr>
-<tr>
-<td><code>timing()</code>, <code>connections()</code>, <code>celerity_warnings()</code></td>
-<td><code>timing()</code> gives each overridden module's warp factor; <code>connections()</code> marks a synced connect with <code>"sync": true</code>; <code>celerity_warnings()</code> lists the warnings without running (for Skeira)</td>
-</tr>
-</tbody>
-</table>
 <h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6, 26.b.0.1.9)</h3>
 <p>A module's <strong><em>celerity</em></strong> is what the speed of light is to the real universe. The speed of light is the exchange rate between time and space: it fixes how much distance a second of time corresponds to, and how fast a cause can reach its effect, but says nothing about how finely space or time is measured. Celerity is the same kind of constant for a module: the exchange rate between its steps and its domain, in steps per unit of domain. That is the reciprocal of its sample time, in Hz, or per unit of a series' domain when that isn't time. Like the speed of light, it never changes how densely anything is sampled: a series keeps its own <code>x</code> values.</p>
 <pre><code class="language-signet">celerity(1000)                        # System clock: 1000 steps a second
