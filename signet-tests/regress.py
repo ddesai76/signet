@@ -1048,7 +1048,7 @@ check('0.1.9.9 a Python module\'s series of (w, x, y, z) tuples is a quaternion 
 import zipfile
 d = tempfile.mkdtemp()
 rc, o, e = sh(d, f'"{sys.executable}" "{REL}/tools/vscode.py" ext')
-tree = lambda root: {os.path.relpath(os.path.join(r, f), root).replace(os.sep, '/'): open(os.path.join(r, f), 'rb').read()
+tree = lambda root: {os.path.relpath(os.path.join(r, f), root).replace(os.sep, '/'): (open(os.path.join(r, f), 'rb') if f.endswith('.png') else open(os.path.join(r, f), encoding='utf-8')).read()   # text: CRLF on Windows
                      for r, _, fs in os.walk(root) for f in fs}
 got, kept = tree(d + '/ext'), tree(REL + '/tools/vscode-signet')
 png = lambda b: b[:8] == b'\x89PNG\r\n\x1a\n' and b[16:24] == bytes([0, 0, 1, 0, 0, 0, 1, 0])   # 256 x 256
