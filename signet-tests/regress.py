@@ -1053,7 +1053,7 @@ tree = lambda root: {os.path.relpath(os.path.join(r, f), root).replace(os.sep, '
 got, kept = tree(d + '/ext'), tree(REL + '/tools/vscode-signet')
 png = lambda b: b[:8] == b'\x89PNG\r\n\x1a\n' and b[16:24] == bytes([0, 0, 1, 0, 0, 0, 1, 0])   # 256 x 256
 icons = got.pop('icon.png', b''), kept.pop('icon.png', b'')        # zlib's bytes can differ by platform
-check('0.1.9.9 the extension\'s icon is the aeroshock grid, a 256-pixel PNG', all(map(png, icons)))
+check('0.1.9.9 the extension\'s icon is a 256-pixel PNG', all(map(png, icons)))
 check('0.1.9.9 tools/vscode-signet is what tools/vscode.py builds', rc == 0 and got and got == kept,
       o + e + ' differ: ' + ', '.join(sorted(k for k in set(got) | set(kept) if got.get(k) != kept.get(k))))
 pkg = json.loads(got.get('package.json', '{}'))

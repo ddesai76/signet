@@ -124,6 +124,38 @@ def _vsc_theme(key: str) -> dict:
         tok(["meta.ports"], ink)]}
 
 
+def _vsc_icon(n: int = 256) -> bytes:
+    """The extension's icon as an RGBA PNG: a flat amber chevron on a dark rounded tile, at the bow-shock logo's
+    shield angle, 59.7 deg from the flow axis."""
+    import math, struct, zlib
+    amber, tile, r = (0xFF, 0xB3, 0x00), (0x0B, 0x0C, 0x10), 0.16 * n         # Starfire amber; aerothermal plot ground
+    ti = to = math.tan(math.radians(59.7))
+    t = 0.17 * n
+    cy = n / 2
+    ax = n / 2 + (t + cy / ti) / 2                                             # outer tip: centers the chevron's width
+    rows, k = [], 4                                                            # 4 x 4 samples a pixel
+    for y in range(n):
+        row = bytearray([0])
+        for x in range(n):
+            a = c = 0
+            for j in range(k):
+                py = y + (j + 0.5) / k
+                dy = abs(py - cy)
+                lo, hi = ax - t - dy / ti, ax - dy / to                        # the band's edges at this height
+                for i in range(k):
+                    px = x + (i + 0.5) / k
+                    qx, qy = min(max(px, r), n - r), min(max(py, r), n - r)
+                    if (px - qx) ** 2 + (py - qy) ** 2 <= r * r:               # in the tile
+                        a += 1
+                        c += lo <= px <= hi
+            mix = c / a if a else 0.0
+            row += bytes(round(tile[m] + (amber[m] - tile[m]) * mix) for m in range(3)) + bytes([round(255 * a / (k * k))])
+        rows.append(bytes(row))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+
+
 def _vsc_files() -> dict:
     """The extension's files, {path: text or bytes}: grammar, themes, language settings, package.json and the icon."""
     lang = {"comments": {"lineComment": "#"},
@@ -161,7 +193,7 @@ def _vsc_files() -> dict:
     j = lambda d: json.dumps(d, indent=2, ensure_ascii=False) + "\n"
     out = {"package.json": j(pkg), "language-configuration.json": j(lang), "syntaxes/signet.tmLanguage.json": j(_vsc_grammar()),
            "README.md": readme, "LICENSE.txt": "MIT License: see https://github.com/ddesai76/signet\n",
-           "icon.png": signet.logo_png(256)}          # the aeroshock grid, Signet's mark
+           "icon.png": _vsc_icon()}
     out.update({f"themes/starfire-{k}.json": j(_vsc_theme(k)) for k in _VSC_THEMES})
     return out
 
