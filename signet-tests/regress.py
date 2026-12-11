@@ -1035,7 +1035,8 @@ sx = json.load(open(d + '/w.sgx')) if rc == 0 else {}
 shutil.move(d + '/sine.py', d + '/sine.keep')
 rc2, o2, e2 = sh(d, 'python3 signet.py w.sgx --check')
 check('0.1.9.9 --sgx --sources puts each module\'s source in the System file, which then stands in for the file',
-      sx.get('sources') == {'sine': SINE} and rc2 == 0 and 'w.sgx: ok' in o2, o + e + o2 + e2)
+      {k: v.replace('\r\n', '\n') for k, v in sx.get('sources', {}).items()} == {'sine': SINE}   # byte for byte: CRLF on Windows
+      and rc2 == 0 and 'w.sgx: ok' in o2, o + e + o2 + e2)
 d = folder(extra=[('q.py', '# signet: out series::time::quaternion::att\nfrom signet import signals\n'
                            'signals.att = {"domain": "time", "start": 0.0, "step": 1.0, "values": [(1, 0, 0, 0), (0.6, 0.8, 0, 0)]}\n'),
                   ('w.sg', 'run(q)\necho(q.att!)\n')])
