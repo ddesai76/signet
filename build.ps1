@@ -68,7 +68,7 @@ if ($Installer) {
     if (-not $iscc) { $iscc = (Get-ChildItem "${env:ProgramFiles}\Inno Setup*\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1).FullName }
     Need $iscc 'iscc not found (install Inno Setup: choco install innosetup)'
     $num = $version                                   # 26.b.0.1.N.M is 26.0.(N*10+M).0, as on PyPI
-    if ($version -match '^(\d+)\.b\.0\.1\.(\d+)(?:\.(\d))?$') { $num = "$($Matches[1]).0.$([int]$Matches[2] * 10 + [int]$Matches[3]).0" }
+    if ($version -match '^(\d+)\.b\.0\.1\.(\d+)(?:\.([1-9]\d*))?$') { $num = "$($Matches[1]).0.$([int]$Matches[2] * 10 + [int]$Matches[3]).0" }
     & $iscc /Qp "/DVersion=$version" "/DNumVersion=$num" "/DSource=$((Resolve-Path "dist\$name\signet").Path)" "/O$((Resolve-Path dist).Path)" signet.iss
     Need ($LASTEXITCODE -eq 0) 'iscc failed'
     Write-Output "built dist\signet-$version-windows-x86_64-setup.exe"
