@@ -8,4 +8,4 @@ Language support for [Signet](https://signet-lang.org), a coordination language 
 
 Colors come from your theme. Three of Starfire's themes come with it: Starfire Dark, Starfire Retro and Starfire NVIS (Preferences: Color Theme).
 
-Signet 26.b.0.1.9.9 · [Documentation](https://signet-lang.org/documentation) · [Source](https://github.com/ddesai76/signet)
+Signet 26.b.0.1.9.10 · [Documentation](https://signet-lang.org/documentation) · [Source](https://github.com/ddesai76/signet)

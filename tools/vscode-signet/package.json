@@ -2,7 +2,7 @@
   "name": "signet",
   "displayName": "Signet",
   "description": "Signet language support: highlighting, indenting and folding, and Starfire's Dark, Retro and NVIS themes",
-  "version": "26.0.99",
+  "version": "26.0.100",
   "publisher": "signet-lang",
   "license": "MIT",
   "icon": "icon.png",

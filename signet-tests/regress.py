@@ -224,7 +224,7 @@ else:
 pp = os.path.join(REL, 'pyproject.toml')
 if os.path.exists(pp):
     ver = open(os.path.join(REL, 'VERSION'), encoding='utf-8').read().strip()
-    m = re.fullmatch(r'26\.b\.0\.1\.(\d+)(?:\.([1-9]))?', ver)               # 0.1.N is bN0, 0.1.N.M is b(N*10+M)
+    m = re.fullmatch(r'26\.b\.0\.1\.(\d+)(?:\.([1-9]\d*))?', ver)               # 0.1.N is bN0, 0.1.N.M is b(N*10+M)
     got = re.search(r'^version = "([^"]+)"', open(pp, encoding='utf-8').read(), re.M)
     want = f'26.0b{int(m.group(1)) * 10 + int(m.group(2) or 0)}' if m else None
     check(f'pyproject.toml version matches VERSION {ver}', bool(m and got) and got.group(1) == want,
@@ -332,7 +332,7 @@ for changes, args, msg in (({2: 'let num::a = 1 + 2i'}, (), 'line 9: m.x takes f
 # --toolchains
 rc, o, e = sh(folder(), 'python3 signet.py --toolchains')
 langs = [l.split()[0] for l in o.splitlines() if l.strip()]
-check('0.1.8 --toolchains lists the module languages; Python with its version (0.1.9.7: and Assembly)', rc == 0 and langs[:2] == ['Python', 'Julia'] and len(langs) == 10
+check('0.1.8 --toolchains lists the module languages; Python with its version (0.1.9.7: and Assembly)', rc == 0 and langs[:2] == ['Python', 'Julia'] and len(langs) == 11
       and re.match(r'Python +3\.\d+', o), o + e)
 
 # ======== 26.b.0.1.8.3 additions: not in the book (the hooks Skeira uses) ========

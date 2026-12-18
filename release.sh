@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 V=${1:?usage: ./release.sh 26.b.0.1.N[.M] [message]}
-[[ $V =~ ^26\.b\.0\.1\.([0-9]+)(\.([1-9]))?$ ]] || { echo "release.sh: $V isn't 26.b.0.1.N or 26.b.0.1.N.M" >&2; exit 1; }
+[[ $V =~ ^26\.b\.0\.1\.([0-9]+)(\.([1-9][0-9]*))?$ ]] || { echo "release.sh: $V isn't 26.b.0.1.N or 26.b.0.1.N.M" >&2; exit 1; }
 PYPI="26.0b$(( BASH_REMATCH[1] * 10 + ${BASH_REMATCH[3]:-0} ))"     # as pyproject.toml says: 26.b.0.1.9.4 is 26.0b94
 MSG=${2:-$V}
 OLD=$(head -n1 VERSION | tr -d '[:space:]')
