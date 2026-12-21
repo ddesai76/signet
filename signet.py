@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 VERSION = "26.b.0.1.9.11"
-UPDATED = "2026-12-18"
+UPDATED = "2026-12-20"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
 
