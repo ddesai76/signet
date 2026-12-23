@@ -2,8 +2,8 @@
 
 # vscode.py:      BUILDS SIGNET'S VS CODE EXTENSION FROM SIGNET'S OWN WORD LISTS
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-10
-# VERSION:        26.b.0.1.9.9
+# UPDATED:        2026-12-23
+# VERSION:        26.b.0.1.9.12
 #
 # python3 tools/vscode.py DEST: DEST a folder writes the extension's files (release.sh keeps tools/vscode-signet);
 # DEST a .vsix writes the package, which release.yml attaches to the GitHub release and publishes when it has tokens.
@@ -28,11 +28,14 @@ _VSC_THEMES = {          # Starfire's dark themes: (label, background, ink, acce
 
 
 def _vsc_version() -> str:
-    """VS Code wants x.y.z: 26.b.0.1.N.M is 26.0.(N*10+M), as on PyPI; 27.1.0.0 is 27.1.0."""
+    """VS Code wants x.y.z: 26.b.0.1.N.M is 26.0.(N*10+M), as on PyPI; stable 26.0.1.9 is 26.1.9, above every beta;
+    27.1.0.0 is 27.1.0."""
     parts = signet.VERSION.split(".")
     if parts[1] == "b":
         n = [int(x) for x in parts[4:]] + [0]
         return f"{parts[0]}.0.{n[0] * 10 + n[1]}"
+    if parts[:2] == ["26", "0"]:
+        return ".".join([parts[0]] + parts[2:4])
     return ".".join(parts[:3])
 
 

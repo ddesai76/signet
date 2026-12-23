@@ -15,7 +15,7 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.10</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.12</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
@@ -41,10 +41,10 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation · 26.b.0.1.9.10</p>
+<p>Documentation · 26.b.0.1.9.12</p>
 </header>
 
-<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.10) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.12) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
 <p><span class="sn">Signet</span> was initially developed for <a href="../starfire">Starfire</a>, a graphical environment for test engineering and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.</p>
 <p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The <span class="sn">Signet</span> Programming Language</em></a> (Daniel Desai, 2026). </p>
 <h2 id="contents">Contents</h2>
@@ -166,12 +166,12 @@ run(chart)
 lineage(chart.figure!)                # Print the chain that made a Signal
 plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 </code></pre>
-<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;float|complex|quaternion&gt;</code>, <code>stream::&lt;domain&gt;::&lt;float|complex&gt;</code>, <code>matrix::&lt;float|complex&gt;</code>, <code>tensor::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
+<p><strong>Types:</strong> <code>int</code>, <code>float</code>, <code>num</code>, <code>bool</code>, <code>hex</code>, <code>bits::&lt;n&gt;</code>, <code>text</code>, <code>complex</code>, <code>quaternion</code>, <code>hypercomplex</code>, <code>vector::&lt;type&gt;</code>, <code>tuple</code>, <code>range</code>, <code>series::&lt;domain&gt;::&lt;kind&gt;</code> and <code>stream::&lt;domain&gt;::&lt;kind&gt;</code> (a kind is any of <code>float</code>, <code>complex</code>, <code>quaternion</code>, <code>vector::</code>, <code>matrix::</code>, <code>tensor::</code> or <code>tessar::</code>), <code>matrix::&lt;float|complex&gt;</code>, <code>tensor::&lt;float|complex&gt;</code>, <code>tessar::&lt;float|complex&gt;</code>, <code>bus</code>, or a file extension such as <code>csv</code>.</p>
 <p><strong>Routing:</strong> <code>route(v, exit, [a, b])</code> fans a value out to several inputs, and <code>route(s, merge, [t, u])</code> appends Signals. Optional case markers, based on the directional cases of natural languages, specify a value as elative <code>ex</code>, ablative <code>ab</code> or allative <code>ad</code>. The Finnish-style endings <code>.sta</code>, <code>.lta</code> and <code>.lle</code> are gone (26.b.0.1.9.9): <span class="sn">Signet</span> stops and names the prefix to write instead.</p>
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
 <h3 id="whats-new">What's new</h3>
-<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.9, the last release that changes the language before 27.1 freezes it.</p>
+<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.12, the last release that changes the language before the stable releases, <span class="sn">Signet</span> 26 (26.0.1.9) and 27.1, freeze it.</p>
 <p><strong>Plots</strong></p>
 <table>
 <thead>
@@ -213,6 +213,10 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <td>A dense 4-D array with named axes. See <a href="#tessar">Tessar</a></td>
 </tr>
 <tr>
+<td>Up to 4,000,000 cells</td>
+<td>A matrix, tensor or tessar holds up to 4,000,000 cells (26.b.0.1.9.11; 1,000,000 before)</td>
+</tr>
+<tr>
 <td><code>matrix::</code>, <code>tensor::</code></td>
 <td>The same with two or three axes</td>
 </tr>
@@ -243,6 +247,49 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <tr>
 <td>Printing a named array</td>
 <td><code>echo</code> and the REPL show its shape, not every cell: <code>tessar::float 40x64x8x32 (distance, azimuth, altitude, doppler), 1 region</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Series and streams of every kind</strong> (26.b.0.1.9.12)</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A sample of any kind</td>
+<td>A series or stream sample can be a number (<code>float</code>, <code>complex</code>, <code>quaternion</code>), a vector of them (<code>vector::float</code>, <code>vector::complex</code>, <code>vector::quaternion</code>), or a matrix, tensor or tessar: <code>series::time::tessar::float</code>, <code>stream::time::vector::complex</code>. Every sample has the first one's shape: one vector length, or one set of axes</td>
+</tr>
+<tr>
+<td><code>freeze</code>, <code>melt</code></td>
+<td>Work on every kind, so each stream kind has its series and each series kind its stream</td>
+</tr>
+<tr>
+<td><code>s[i]</code>, <code>s[last]</code></td>
+<td>One sample, of its own type: <code>radar.frames![last]</code> is a tessar. <code>$sample(s)</code> reads a stream's newest the same way</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>A stream keeps 1,024 samples, or as many as fit in 4,000,000 numbers when each sample is big: 6 of a 40x64x8x32 tessar. <code>window</code> in a module's stream call can only lower it</td>
+</tr>
+<tr>
+<td>Shown by shape</td>
+<td><code>echo</code> shows a series of named arrays by its shape, not its cells: <code>series::time::tessar::float, 2 samples of 40x64x8x32 (distance, azimuth, altitude, doppler)</code></td>
+</tr>
+<tr>
+<td>Ports</td>
+<td><code>in series::time::tessar::float::frames</code> checks the samples' kind; <code>series::time::tessar</code> takes either element type</td>
+</tr>
+<tr>
+<td>Helpers</td>
+<td>Python: <code>signals.series([t1, t2], "time", x=[0.0, 0.5])</code> of <code>Tessar</code>s or of lists, and <code>stream.write(t, sample)</code> of any kind. Julia: the same, with <code>series</code> and <code>write(s, t, sample)</code>. C++: <code>signet::VectorSeries</code>, <code>ComplexVectorSeries</code>, <code>QuaternionVectorSeries</code>, <code>MatrixSeries</code>, <code>TensorSeries</code> and <code>TessarSeries</code> in and out, and <code>signet::QuaternionStream</code>, <code>VectorStream</code>, <code>TessarStream</code> and the rest. C, Rust, Fortran and Ada write quaternion streams: <code>signet_qstream_open</code>, <code>Stream::&lt;Quaternion&gt;</code>, <code>signet_stream_write</code> with a <code>signet_quaternion</code>, <code>Signet.Open_Quaternion</code></td>
+</tr>
+<tr>
+<td>Limits</td>
+<td><code>plot</code> draws a series of numbers: for others, plot one sample, <code>plot(s[last])</code>. <code>warp</code>, <code>peak</code> and <code>support</code> take a series of numbers. Compiled modules read real streams only, as before, and other than C++ they read series of numbers only</td>
 </tr>
 </tbody>
 </table>
@@ -432,7 +479,7 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <pre><code>{"axes": [{"name": "distance", "units": "m", "coords": [0.5, 1.5, …]}, …three more…],
  "values": [[[[null, 1.0, …]]]],
  "regions": [{"id": "T12345", "cells": [[16, 9, 3, 9], [16, 10, 3, 9], …]}]}</code></pre>
-<p>Its type is <code>tessar::float</code> or <code>tessar::complex</code> (complex values are kept as <code>{"re", "im"}</code>, as elsewhere). Axis names follow the rules for a series domain, so they can't be type words, and <code>units</code> is optional. A tessar holds at most 1,000,000 cells, and a larger one is refused with a message saying so. Its .sig is plain JSON; a NumPy sidecar for larger arrays is planned.</p>
+<p>Its type is <code>tessar::float</code> or <code>tessar::complex</code> (complex values are kept as <code>{"re", "im"}</code>, as elsewhere). Axis names follow the rules for a series domain, so they can't be type words, and <code>units</code> is optional. A tessar holds at most 4,000,000 cells, and a larger one is refused with a message saying so. Its .sig is plain JSON; a NumPy sidecar for larger arrays is planned.</p>
 <p><code>regions</code> is optional. Each region has an ID (a name, such as <code>T12345</code>) and the indices of its cells, counted from 0. Every listed cell must be occupied, and no cell can be in two regions. A perception stack might give each target it sees a region, so one tessar carries every target from one sensor.</p>
 <table>
 <thead>
@@ -489,7 +536,7 @@ for i = 0:length(regions(t)) - 1
     r = region(t, regions(t)[i])
     echo(regions(t)[i], support(r, "distance")[0], peak(r, "doppler"))
 next i</code></pre>
-<p>A tessar can carry an optional lattice marker, <code>"lattice": {"type": "D4", "parity": 0}</code>. A D4 tessar is a checkerboard: only cells whose indices, counted from 0, add up to a number of that parity (0 even, 1 odd) may be occupied, the rest staying <code>null</code>. This is how hyperdiamond, an independent C++ library for 4-D data on the D4 lattice, exchanges its data as an ordinary tessar. <span class="sn">Signet</span> refuses a D4 tessar with an occupied cell of the wrong parity, naming it (<code>line 7: perception.front! is D4 (parity 0) but cell [3, 0, 0, 0] is occupied</code>), and keeps the marker through stamps, <code>connect</code>, <code>route</code>, <code>region</code>, <code>sync</code> and <code>window</code>. <code>signature</code> flips the parity when its crop starts at an odd index sum, so every cell keeps its meaning. A D4 tessar's 1,000,000-cell limit counts only its lattice cells. With no marker, or <code>{"type": "Z4"}</code>, every cell may be occupied.</p>
+<p>A tessar can carry an optional lattice marker, <code>"lattice": {"type": "D4", "parity": 0}</code>. A D4 tessar is a checkerboard: only cells whose indices, counted from 0, add up to a number of that parity (0 even, 1 odd) may be occupied, the rest staying <code>null</code>. This is how hyperdiamond, an independent C++ library for 4-D data on the D4 lattice, exchanges its data as an ordinary tessar. <span class="sn">Signet</span> refuses a D4 tessar with an occupied cell of the wrong parity, naming it (<code>line 7: perception.front! is D4 (parity 0) but cell [3, 0, 0, 0] is occupied</code>), and keeps the marker through stamps, <code>connect</code>, <code>route</code>, <code>region</code>, <code>sync</code> and <code>window</code>. <code>signature</code> flips the parity when its crop starts at an odd index sum, so every cell keeps its meaning. A D4 tessar's 4,000,000-cell limit counts only its lattice cells. With no marker, or <code>{"type": "Z4"}</code>, every cell may be occupied.</p>
 <h3 id="celerity-and-window">Celerity and window (26.b.0.1.8.6, 26.b.0.1.9)</h3>
 <p>A module's <strong><em>celerity</em></strong> is what the speed of light is to the real universe. The speed of light is the exchange rate between time and space: it fixes how much distance a second of time corresponds to, and how fast a cause can reach its effect, but says nothing about how finely space or time is measured. Celerity is the same kind of constant for a module: the exchange rate between its steps and its domain, in steps per unit of domain. That is the reciprocal of its sample time, in Hz, or per unit of a series' domain when that isn't time. Like the speed of light, it never changes how densely anything is sampled: a series keeps its own <code>x</code> values.</p>
 <pre><code class="language-signet">celerity(1000)                        # System clock: 1000 steps a second
@@ -537,7 +584,7 @@ run(logger)
 <p><code>sync</code> sets a Signal to the speed of its destination: its domain axis is multiplied by the source module's celerity over the destination's, and its values stay as they are. Both modules need a celerity, and the Signal must be a series. A series connected between modules of different celerities without <code>sync</code> still goes as written, with a warning: <code>signet: line 4: warning: sensor.volts! goes from sensor (1000) to logger (10) without sync</code>.</p>
 <p><code>proper(s!)</code> undoes it. It follows the Signal's lineage back to the module that first wrote it, multiplying the factor each <code>sync</code> and each <code>celerity(module, n)</code> applied on the way, and divides the domain axis by the total: <code>proper(logger.trace!)</code> is <code>logger.trace!</code> on the System's own axis. It works on any domain a System steps through, such as time, distance, depth or a swept angle, so it gives proper time, proper length and so on. It refuses a Signal whose lineage went through <code>warp</code> with an axis function of its own, or whose inputs reached a module stretched by different amounts, since neither has one factor to undo. A domain that is the reciprocal of what the System steps through, such as frequency on a time-stepped System, isn't handled: <code>sync</code> and <code>proper</code> scale its axis the same way as any other.</p>
 <p>Each <code>celerity(...)</code> is set once, at the top level of the wiring, with a number above 0. Streams aren't warped. Without a <code>window</code>, an input may be any length.</p>
-<p><code>melt(series)</code> is the reverse of <code>freeze</code>: it writes a real or complex series at once as an ended, stamped stream Signal (its last 1,024 samples) and gives the stream, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code>.</p>
+<p><code>melt(series)</code> is the reverse of <code>freeze</code>: it writes a series of any kind at once as an ended, stamped stream Signal (its last 1,024 samples, or as many as fit in 4,000,000 numbers) and gives the stream, for a <code>stream::</code> input, <code>sample</code> or <code>freeze</code>.</p>
 <p>Each module run gets its celerity in <code>SIGNET_CELERITY</code>: the one <code>celerity(module, n)</code> gives it, else its own, else the system's. Most modules declare none and get the system's; with no celerity anywhere, the variable isn't set. A module that makes samples can space them <code>1 / celerity</code> apart. The helpers read it: <code>signet.celerity()</code> in Python and <code>Signet.celerity()</code> in Julia (<code>None</code> or <code>nothing</code> when unset), <code>signet::celerity()</code> in C++ and <code>signet_celerity()</code> in C (0 when unset); other languages read the variable.</p>
 <h3 id="quaternions-elseif-and-base">Quaternions, <code>elseif</code> and <code>base</code> (26.b.0.1.7)</h3>
 <table>
@@ -761,7 +808,7 @@ ghc -O1 -iinclude -outputdir obj module.hs -o module
 gcc -O2 -std=c11 -c -I include include/signet_asm.c -o include/signet_asm.o
 gcc -x assembler-with-cpp -I include module.s -x none include/signet_asm.o -o module -lm
 </code></pre>
-<p>Streams default to a window of 1024 samples. For example, in Python:</p>
+<p>Streams default to a window of 1024 samples, or as many as fit in 4,000,000 numbers when each sample is a big vector or a matrix, tensor or tessar. For example, in Python:</p>
 <pre><code class="language-python">v = signals.stream(&quot;volts&quot;, domain=&quot;time&quot;, window=1024)
 v.write(t, x)
 </code></pre>
@@ -819,7 +866,7 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.9.10 (2026-12-18)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.9.12 (2026-12-22)</code></td>
 </tr>
 </tbody>
 </table>
@@ -847,7 +894,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.10 (2026-12-18)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.12 (2026-12-22)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -857,7 +904,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.10 (2026-12-18) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.12 (2026-12-22) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="commands">Commands</h2>
 <h3 id="commands-statements">Statements</h3>
@@ -1464,11 +1511,11 @@ line 3: v = [1, 2, 3]
 </tr>
 <tr>
 <td><code>series::domain::float</code></td>
-<td>Values against an axis; also complex and quaternion</td>
+<td>Values against an axis; also complex, quaternion, vectors and named arrays: <code>series::time::tessar::float</code></td>
 </tr>
 <tr>
 <td><code>stream::domain::float</code></td>
-<td>Samples that arrive while their source runs</td>
+<td>Samples that arrive while their source runs, of any kind a series takes</td>
 </tr>
 <tr>
 <td><code>tensor::float, tensor::complex</code></td>

@@ -2,19 +2,28 @@
 
 # release.sh:     BUMP, CHECK, COMMIT, TAG AND PUSH A SIGNET RELEASE
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-06
-# VERSION:        26.b.0.1.9.9
+# UPDATED:        2026-12-23
+# VERSION:        26.b.0.1.9.12
 #
-# ./release.sh 26.b.0.1.N[.M] ["commit message"], from main with the release's work in place (Linux: GNU sed).
-# Bumps VERSION, signet.py, pyproject.toml, the docs' current version and tools/vscode-signet; runs the regression from source and on
-# the build.sh binary; commits, pushes and tags v<VERSION>, which release.yml checks again and publishes to PyPI.
+# ./release.sh <version> ["commit message"], from main with the release's work in place (Linux: GNU sed). <version> is a beta,
+# 26.b.0.1.N[.M] (PyPI 26.0b(N*10+M)), or a stable release, A.B.C.D: 26.0.1.9 (PyPI 26.0.1.9) or 27.1.0.0 (PyPI 27.1).
+# Bumps VERSION, signet.py, pyproject.toml (and its Development Status), the docs' current version and tools/vscode-signet; runs the
+# regression from source and on the build.sh binary; commits, pushes and tags v<VERSION>, which release.yml checks again and
+# publishes to PyPI.
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-V=${1:?usage: ./release.sh 26.b.0.1.N[.M] [message]}
-[[ $V =~ ^26\.b\.0\.1\.([0-9]+)(\.([1-9][0-9]*))?$ ]] || { echo "release.sh: $V isn't 26.b.0.1.N or 26.b.0.1.N.M" >&2; exit 1; }
-PYPI="26.0b$(( BASH_REMATCH[1] * 10 + ${BASH_REMATCH[3]:-0} ))"     # as pyproject.toml says: 26.b.0.1.9.4 is 26.0b94
+V=${1:?usage: ./release.sh 26.b.0.1.N[.M] or A.B.C.D [message]}
+if [[ $V =~ ^26\.b\.0\.1\.([0-9]+)(\.([1-9][0-9]*))?$ ]]; then
+    PYPI="26.0b$(( BASH_REMATCH[1] * 10 + ${BASH_REMATCH[3]:-0} ))"  # as pyproject.toml says: 26.b.0.1.9.4 is 26.0b94
+    STATUS="4 - Beta"
+elif [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    PYPI=$(echo "$V" | sed -E 's/(\.0)+$//; s/^([0-9]+)$/\1.0/')      # stable: trailing zeros go, 27.1.0.0 is 27.1
+    STATUS="5 - Production/Stable"
+else
+    echo "release.sh: $V isn't 26.b.0.1.N, 26.b.0.1.N.M or a stable A.B.C.D" >&2; exit 1
+fi
 MSG=${2:-$V}
 OLD=$(head -n1 VERSION | tr -d '[:space:]')
 O=${OLD//./\\.}
@@ -27,7 +36,7 @@ TODAY=$(date +%F)
 echo "$V" > VERSION
 sed -i -e "s/^VERSION = \".*\"/VERSION = \"$V\"/" -e "s/^UPDATED = \".*\"/UPDATED = \"$TODAY\"/" \
        -e "1,8s/^# VERSION: .*/# VERSION:        $V/" -e "1,8s/^# UPDATED: .*/# UPDATED:        $TODAY/" signet.py
-sed -i -e "s/^version = \".*\"/version = \"$PYPI\"/" \
+sed -i -e "s/^version = \".*\"/version = \"$PYPI\"/" -e "s|\"Development Status :: [^\"]*\"|\"Development Status :: $STATUS\"|" \
        -e "1,8s/^# VERSION: .*/# VERSION:        $V/" -e "1,8s/^# UPDATED: .*/# UPDATED:        $TODAY/" pyproject.toml
 
 # The docs' current version; history ("What's new in ...", the old --version row) stays as it was

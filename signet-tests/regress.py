@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-06
-# VERSION:        0.1.9.8
+# UPDATED:        2026-12-23
+# VERSION:        0.1.9.12
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -220,13 +220,17 @@ if shutil.which('ghc'):
 else:
     results.append(('0.1.7 Haskell modules', None, 'ghc not installed')); print('SKIP 0.1.7 Haskell modules (ghc not installed)')
 
-# PyPI: 26.b.0.1.N is published as 26.0bN0
+# PyPI: 26.b.0.1.N is published as 26.0bN0; a stable A.B.C.D as itself, trailing zeros dropped (27.1.0.0 is 27.1)
 pp = os.path.join(REL, 'pyproject.toml')
 if os.path.exists(pp):
     ver = open(os.path.join(REL, 'VERSION'), encoding='utf-8').read().strip()
     m = re.fullmatch(r'26\.b\.0\.1\.(\d+)(?:\.([1-9]\d*))?', ver)               # 0.1.N is bN0, 0.1.N.M is b(N*10+M)
     got = re.search(r'^version = "([^"]+)"', open(pp, encoding='utf-8').read(), re.M)
-    want = f'26.0b{int(m.group(1)) * 10 + int(m.group(2) or 0)}' if m else None
+    want = f'26.0b{int(m.group(1)) * 10 + int(m.group(2) or 0)}' if m else \
+        re.sub(r'(\.0)+$', '', ver) if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', ver) else None
+    if want and '.' not in want:
+        want += '.0'
+    m = m or want
     check(f'pyproject.toml version matches VERSION {ver}', bool(m and got) and got.group(1) == want,
           got.group(1) if got else 'no version line')
     sv = re.search(r'^VERSION = "(.*?)"', open(SIG, encoding='utf-8').read(), re.M)
@@ -459,7 +463,7 @@ for code, msg in (('sync(sensor.volts!)\nrun(logger)', 'line 1: sync(sensor.volt
     open(os.path.join(d, 'bad.sg'), 'w').write(code + '\n')
     rc, o, e = sh(d, 'python3 signet.py bad.sg --check')
     check(f'0.1.9 stops: {msg}', rc != 0 and msg in o + e, o + e)
-for code, msg in (('let x = melt(3)', 'line 1: melt needs a real or complex series, got int'),
+for code, msg in (('let x = melt(3)', 'line 1: melt needs a series, got int'),
                   ('run(long)\nsync(long.y!)\nconnect(long.y!, logger.v)', 'line 3: sync: long has no celerity')):
     open(os.path.join(d, 'bad.sg'), 'w').write(code + '\n')
     rc, o, e = sh(d, 'python3 signet.py bad.sg')
@@ -1087,6 +1091,111 @@ gb = open(REL + '/tools/signet.gbnf', encoding='utf-8').read()
 listed = set(re.findall(r'"([A-Za-z_][A-Za-z0-9_]*)"', gb.split('builtin   ::=')[1].split('\n\n')[0]))
 check('0.1.9.9 tools/signet.gbnf lists every built-in function', rc == 0 and want and listed == want,
       'missing: ' + ', '.join(sorted(want - listed)) + '; extra: ' + ', '.join(sorted(listed - want)))
+
+# ======== 26.b.0.1.9.12 additions: not in the book's first edition (series and streams of every kind) ========
+KAX = '[("distance", [0.5, 1.5], "m"), ("azimuth", [0.0], "deg"), ("altitude", [0.0], "deg"), ("doppler", [-1.0, 1.0], "m/s")]'
+KGEN = ('# signet: out series::time::vector::float::vs, out series::time::vector::complex::vc, out series::time::tessar::float::ts\n'
+        'from signet import signals\n'
+        f'def tess(k):\n    return signals.tessar([[[[float(k), None]]], [[[None, 2.0 * k]]]], {KAX}, {{"T1": [(0, 0, 0, 0)]}})\n'
+        'signals.vs = signals.series([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], "time", start=0.0, step=0.1)\n'
+        'signals.vc = signals.series([[1 + 2j, 3j], [4, 5 - 1j]], "time", x=[0.0, 1.0])\n'
+        'signals.ts = signals.series([tess(1), tess(2)], "time", x=[0.0, 0.5])\n')
+KST = ('# signet: out stream::time::quaternion::qs, out stream::time::tessar::float::tst, out stream::time::vector::float::vst\n'
+       'from signet import signals, Quaternion\n'
+       f'def tess(k):\n    return signals.tessar([[[[float(k), None]]], [[[None, 2.0 * k]]]], {KAX}, {{"T1": [(0, 0, 0, 0)]}})\n'
+       'q, t, v = signals.stream("qs"), signals.stream("tst"), signals.stream("vst")\n'
+       'for k in range(3):\n    q.write(k, Quaternion(1.0, 0.0, 0.0, 0.5 * k))\n    t.write(k, tess(k + 1))\n    v.write(k, [k, 2 * k])\n')
+KUSE = ('# signet: in series::time::vector::float::vs, in series::time::tessar::float::ts, in stream::time::tessar::float::tst, out text::got\n'
+        'from signet import signals\n'
+        'x, t = signals.tst.sample()\n'
+        'signals.got = f"{signals.vs.values[2]} {type(signals.ts.values[1]).__name__} {signals.ts.values[1].regions} {x} {t.values[1][0][0][1]}"\n')
+KBIG = ('# signet: out stream::time::tessar::float::big\nfrom signet import signals\n'
+        'ax = [(n, [float(i) for i in range(m)]) for n, m in (("distance", 40), ("azimuth", 64), ("altitude", 8), ("doppler", 32))]\n'
+        'v = [[[[None] * 32 for _ in range(8)] for _ in range(64)] for _ in range(40)]\nv[3][4][2][5] = 1.0\n'
+        't = signals.tessar(v, ax)\ns = signals.stream("big")\nfor k in range(8):\n    s.write(float(k), t)\n')
+KWANT = '# signet: in series::time::tessar::float::a, out float::ok\nfrom signet import signals\nsignals.ok = 1.0\n'
+d = folder(extra=[('gen.py', KGEN), ('gst.py', KST), ('use.py', KUSE), ('big.py', KBIG), ('want.py', KWANT),
+                  ('a.sg', 'run(gen)\nrun(gst)\nrun(big)\n'),
+                  ('b.sg', 'echo(gen.vs![1], gen.vc![1], gen.ts![last])\necho(gen.ts!)\nlet f = freeze(gst.qs!)\necho(f)\n'
+                           'echo($sample(gst.tst!))\necho(freeze(gst.tst!))\necho(freeze(gst.vst!)[2])\n'
+                           'let m = melt(gen.ts!)\necho(freeze(m)[0])\necho(freeze(melt(gen.vc!))[1])\n'
+                           'connect(gen.vs!, use.vs)\nconnect(gen.ts!, use.ts)\nconnect(gst.tst!, use.tst)\nrun(use)\necho(use.got!)\n'),
+                  ('c.sg', 'connect(gen.vs!, want.a)\nrun(want)\n'),
+                  ('p.sg', 'plot(gen.ts!)\n'),
+                  ('g.sg', 'route(gen.ts!, merge, [gen.vs!])\n')])
+rc, o, e = sh(d, 'python3 signet.py a.sg')
+rc, o, e = sh(d, 'python3 signet.py b.sg')
+ls = lines(o)
+check('0.1.9.12 series of vectors and tessars: a sample by index, and shown by shape', rc == 0 and len(ls) > 8
+      and ls[0].endswith('= [3.0, 4.0], [4.0 + 0.0i, 5.0 - 1.0i], tessar::float 2x1x1x2 (distance, azimuth, altitude, doppler), 1 region')
+      and ls[1].endswith('gen.ts! = series::time::tessar::float, 2 samples of 2x1x1x2 (distance, azimuth, altitude, doppler)'), o + e)
+check('0.1.9.12 streams of quaternions, tessars and vectors: freeze, $sample, melt', rc == 0 and len(ls) > 8
+      and '"values": {"w": [1.0, 1.0, 1.0], "x": [0.0, 0.0, 0.0], "y": [0.0, 0.0, 0.0], "z": [0.0, 0.5, 1.0]}' in ls[2]
+      and ls[3].endswith('$sample(gst.tst!) = tessar::float 2x1x1x2 (distance, azimuth, altitude, doppler), 1 region')
+      and ls[4].endswith('= series::time::tessar::float, 3 samples of 2x1x1x2 (distance, azimuth, altitude, doppler)')
+      and ls[5].endswith('= [2.0, 4.0]') and ls[6].endswith('= tessar::float 2x1x1x2 (distance, azimuth, altitude, doppler), 1 region')
+      and ls[7].endswith('= [4.0 + 0.0i, 5.0 - 1.0i]'), o + e)
+check('0.1.9.12 a Python module reads a series of vectors and tessars, and a tessar stream', rc == 0
+      and 'use.got! = "[5.0, 6.0] Tessar {\'T1\': [(0, 0, 0, 0)]} 2 6.0"' in o, o + e)
+big = json.load(open(d + '/big.big.sig'))['value'] if os.path.exists(d + '/big.big.sig') else {}
+check('0.1.9.12 a stream of big tessars keeps as many as fit in 4,000,000 cells', big.get('window') == 6 and big.get('count') == 8
+      and len(big.get('x', [])) == 6, str({k: big.get(k) for k in ('window', 'count')}))
+rc, o, e = sh(d, 'python3 signet.py c.sg')
+check('0.1.9.12 a port checks the kind of a series\' samples', rc != 0 and 'want.a takes series::time::tessar::float, got series::time::vector::float (from gen.vs!)' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py p.sg')
+check('0.1.9.12 plot draws one sample of a series of tessars', rc != 0 and 'plot draws a series of numbers; for a series::time::tessar::float plot one sample, such as plot(s[last])' in o + e, o + e)
+rc, o, e = sh(d, 'python3 signet.py g.sg')
+check('0.1.9.12 route merge: series of different kinds don\'t merge', rc != 0 and "can't merge series::time::tessar::float with series::time::vector::float" in o + e, o + e)
+KCPP = ('// signet: in series::time::tessar::float::ts, in series::time::vector::float::vs, in series::time::vector::complex::vc, '
+        'out series::time::vector::float::vs2, out series::time::tessar::float::ts2, out stream::time::quaternion::qs, out stream::time::tessar::float::tst, out float::sum\n'
+        '#include <signet.hpp>\nint main() {\n    auto ts = signet::in<signet::TessarSeries>("ts");\n    auto vs = signet::in<signet::VectorSeries>("vs");\n'
+        '    auto vc = signet::in<signet::ComplexVectorSeries>("vc");\n    double sum = 0;\n    for (auto& v : vs.values) for (double e : v) sum += e;\n'
+        '    signet::out("sum", sum + ts.values.back().at(1, 0, 0, 1) + ts.values.size() * 1000 + vc.values[1][1].imag() * 100);\n'
+        '    signet::VectorSeries o{"time", vs.x, vs.values};\n    o.values[0][0] = 42;\n    signet::out("vs2", o);\n    signet::out("ts2", ts);\n'
+        '    signet::QuaternionStream q("qs");\n    for (int k = 0; k < 3; k++) q.write(k, {1, 0, 0, 0.5 * k});\n'
+        '    signet::TessarStream t("tst");\n    for (int k = 0; k < 2; k++) t.write(k, ts.values[k]);\n}\n')
+if shutil.which('g++'):
+    d2 = folder(extra=[('gen.py', KGEN), ('cx.cpp', KCPP), ('a.sg', 'run(gen)\nconnect(gen.ts!, cx.ts)\nconnect(gen.vs!, cx.vs)\nconnect(gen.vc!, cx.vc)\nrun(cx)\n'),
+                       ('b.sg', 'echo(cx.sum!)\necho(cx.vs2![0], cx.ts2!)\necho(freeze(cx.qs!)[2], freeze(cx.tst!))\n')])
+    sh(d2, 'python3 signet.py a.sg', timeout=300)
+    rc, o, e = sh(d2, 'python3 signet.py b.sg')
+    ls = lines(o)
+    check('0.1.9.12 C++: series of vectors and tessars in and out, quaternion and tessar streams', rc == 0 and len(ls) == 3
+          and ls[0].endswith('cx.sum! = 1925.0') and ls[1].endswith('= [42.0, 2.0], series::time::tessar::float, 2 samples of 2x1x1x2 (distance, azimuth, altitude, doppler)')
+          and ls[2].endswith('= (1.0, 0.0, 0.0, 1.0), series::time::tessar::float, 2 samples of 2x1x1x2 (distance, azimuth, altitude, doppler)'), o + e)
+else:
+    results.append(('0.1.9.12 C++ series and streams', None, 'g++ not installed')); print('SKIP 0.1.9.12 C++ series and streams (g++ not installed)')
+QSTREAM = {
+    'c': ('gcc', '// signet: out stream::time::quaternion::q\n#include <signet.h>\nint main(void) {\n    signet_stream *s = signet_qstream_open("q", "time", 0);\n'
+                 '    for (int k = 0; k < 3; k++) { signet_quaternion v = {1, 0, 0, 0.5 * k}; signet_qstream_write(s, k, v); }\n    return 0;\n}\n'),
+    'rs': ('rustc', '// signet: out stream::time::quaternion::q\nuse signet::{Stream, Quaternion};\nfn main() {\n    let mut s = Stream::<Quaternion>::new("q", "time", 1024);\n'
+                    '    for k in 0..3 { s.write(k as f64, Quaternion { w: 1.0, x: 0.0, y: 0.0, z: 0.5 * k as f64 }); }\n}\n'),
+    'f90': ('gfortran', '! signet: out stream::time::quaternion::q\nprogram qf\n  use signet\n  type(signet_stream) :: s\n  integer :: k\n  call signet_stream_open(s, \'q\')\n'
+                        '  do k = 0, 2\n    call signet_stream_write(s, dble(k), signet_quaternion(1d0, 0d0, 0d0, 0.5d0 * k))\n  end do\nend program\n'),
+    'adb': ('gnatmake', '--  signet: out stream::time::quaternion::q\nwith Signet;\nprocedure Q is\n   S : Signet.Quaternion_Stream := Signet.Open_Quaternion ("q");\nbegin\n'
+                        '   for K in 0 .. 2 loop\n      Signet.Write (S, Long_Float (K), (1.0, 0.0, 0.0, 0.5 * Long_Float (K)));\n   end loop;\nend Q;\n'),
+    'jl': ('julia', '# signet: out stream::time::quaternion::q\nusing Signet: stream\nusing Quaternions\ns = stream("q")\n'
+                    'for k in 0:2\n    write(s, k, Quaternion(1.0, 0.0, 0.0, 0.5 * k))\nend\n')}
+for ext, (tool, src) in QSTREAM.items():
+    if not shutil.which(tool):
+        results.append((f'0.1.9.12 a quaternion stream in q.{ext}', None, f'{tool} not installed')); print(f'SKIP 0.1.9.12 a quaternion stream in q.{ext} ({tool} not installed)')
+        continue
+    d3 = folder(extra=[(f'q.{ext}', src), ('a.sg', 'run(q)\n'), ('b.sg', 'echo(freeze(q.q!))\n')])
+    sh(d3, 'python3 signet.py a.sg', timeout=600)
+    rc, o, e = sh(d3, 'python3 signet.py b.sg')
+    check(f'0.1.9.12 a quaternion stream in q.{ext}', rc == 0 and '"values": {"w": [1.0, 1.0, 1.0], "x": [0.0, 0.0, 0.0], "y": [0.0, 0.0, 0.0], "z": [0.0, 0.5, 1.0]}' in o, o + e)
+KJL = ('# signet: in series::time::tessar::float::ts, in series::time::vector::complex::vc, out stream::time::tessar::float::tst, out text::got\n'
+       'using Signet: signals, stream, Tessar\nts, vc = signals.ts, signals.vc\ns = stream("tst")\nfor (k, t) in enumerate(ts.values)\n    write(s, ts.x[k], t)\nend\n'
+       'signals.got = "$(length(ts.values)) $(ts.values[2] isa Tessar) $(ts.values[2].values[2, 1, 1, 2]) $(imag(vc.values[2][2]))"\n')
+if shutil.which('julia'):
+    d4 = folder(extra=[('gen.py', KGEN), ('j.jl', KJL), ('a.sg', 'run(gen)\nconnect(gen.ts!, j.ts)\nconnect(gen.vc!, j.vc)\nrun(j)\n'),
+                       ('b.sg', 'echo(j.got!)\necho(freeze(j.tst!))\n')])
+    sh(d4, 'python3 signet.py a.sg', timeout=600)
+    rc, o, e = sh(d4, 'python3 signet.py b.sg')
+    check('0.1.9.12 Julia: a series of tessars and of complex vectors in, a tessar stream out', rc == 0 and 'j.got! = "2 true 4.0 -1.0"' in o
+          and '= series::time::tessar::float, 2 samples of 2x1x1x2 (distance, azimuth, altitude, doppler)' in o, o + e)
+else:
+    results.append(('0.1.9.12 Julia series and streams', None, 'julia not installed')); print('SKIP 0.1.9.12 Julia series and streams (julia not installed)')
 
 # ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')

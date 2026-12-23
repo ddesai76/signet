@@ -1,7 +1,7 @@
 # build.ps1:      BUILD A SIGNET 26 BINARY WITH NUITKA (WINDOWS, --standalone, or -OneFile), AND ITS INSTALLER
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-09
-# VERSION:        26.b.0.1.9.9
+# UPDATED:        2026-12-23
+# VERSION:        26.b.0.1.9.12
 #
 # Needs Python 3 and nuitka (python -m pip install nuitka); Nuitka downloads MinGW64 if no C compiler is found.
 # Output: dist\signet-<version>-windows-<arch>.zip, holding signet\signet.exe and its libraries
@@ -69,6 +69,7 @@ if ($Installer) {
     Need $iscc 'iscc not found (install Inno Setup: choco install innosetup)'
     $num = $version                                   # 26.b.0.1.N.M is 26.0.(N*10+M).0, as on PyPI
     if ($version -match '^(\d+)\.b\.0\.1\.(\d+)(?:\.([1-9]\d*))?$') { $num = "$($Matches[1]).0.$([int]$Matches[2] * 10 + [int]$Matches[3]).0" }
+    elseif ($version -match '^26\.0\.(\d+)\.(\d+)$') { $num = "26.$($Matches[1]).$($Matches[2]).0" }   # stable 26.0.1.9 is 26.1.9.0, above every beta
     & $iscc /Qp "/DVersion=$version" "/DNumVersion=$num" "/DSource=$((Resolve-Path "dist\$name\signet").Path)" "/O$((Resolve-Path dist).Path)" signet.iss
     Need ($LASTEXITCODE -eq 0) 'iscc failed'
     Write-Output "built dist\signet-$version-windows-x86_64-setup.exe"
