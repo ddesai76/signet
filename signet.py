@@ -3,7 +3,7 @@
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
 # UPDATED:        2026-12-22
-# VERSION:        26.b.0.1.9.12
+# VERSION:        26.b.0.1.9.13
 #
 
 """
@@ -47,7 +47,7 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.9.12"
+VERSION = "26.b.0.1.9.13"
 UPDATED = "2026-12-22"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
@@ -6532,7 +6532,7 @@ end # module
 _CPP_HELPER = r'''// signet.hpp:  SIGNALS FOR C++ MODULES (C++23, standard library only)
 // AUTHOR:      DANIEL DESAI
 // UPDATED:     2026-12-23
-// VERSION:     0.8.0
+// VERSION:     0.8.1
 //
 // Built into signet.py: Signet and Starfire put this on the include path, so
 // a module just says #include <signet.hpp>. Inputs: signet::in<double>("voltage").
@@ -6555,11 +6555,13 @@ _CPP_HELPER = r'''// signet.hpp:  SIGNALS FOR C++ MODULES (C++23, standard libra
 #include <deque>
 #include <exception>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -7288,7 +7290,7 @@ inline StreamRead read_stream(const std::string& path) {
     std::string s = ss.str();
     size_t vi = key(s, "values");
     if (vi != std::string::npos && (s[vi] == '{' || s.compare(vi, 2, "[[") == 0 || s.compare(vi, 2, "[{") == 0))
-        throw std::runtime_error(path + " holds complex, quaternion, vector or array samples: read it in Python or Julia");
+        throw std::runtime_error(path + " holds complex, quaternion, vector or array samples: read it as a signet::ComplexStreamIn, TessarStreamIn ...");
     r.x = numbers(s, key(s, "x"));
     r.v = numbers(s, vi);
     if (r.v.size() != r.x.size()) return StreamRead{};      // caught between writes: try again
@@ -7300,24 +7302,208 @@ inline StreamRead read_stream(const std::string& path) {
 }
 }  // namespace detail
 
-// A real stream input: auto s = signet::in<signet::StreamIn>("volts").
-// while (s.next(t, v)) follows it sample by sample until its module ends; s.latest(t, v) is the newest sample
-// (false before the first); s.window(x, v) the samples kept; s.ended() whether its module has ended.
-class StreamIn {
+namespace detail {
+// A small JSON reader (standard library only), for streams whose samples aren't plain numbers
+struct Json {
+    enum Kind { Null, Bool, Number, String, Array, Object } kind = Null;
+    double num = NAN;
+    bool b = false;
+    std::string str;
+    std::vector<Json> arr;
+    std::vector<std::pair<std::string, Json>> obj;
+    const Json& operator[](const std::string& k) const {
+        static const Json none;
+        for (const auto& p : obj) if (p.first == k) return p.second;
+        return none;
+    }
+    double number() const { return kind == Number ? num : NAN; }
+};
+inline Json parse_json(const std::string& s, size_t& i) {
+    auto ws = [&] { while (i < s.size() && std::isspace((unsigned char)s[i])) i++; };
+    auto bad = [&]() -> Json { throw std::runtime_error("bad JSON"); };
+    ws();
+    Json j;
+    if (i >= s.size()) return bad();
+    const char c = s[i];
+    if (c == '{' || c == '[') {
+        j.kind = c == '{' ? Json::Object : Json::Array;
+        i++;
+        ws();
+        if (i < s.size() && s[i] == (c == '{' ? '}' : ']')) { i++; return j; }
+        for (;;) {
+            if (c == '{') {
+                Json k = parse_json(s, i);
+                ws();
+                if (k.kind != Json::String || i >= s.size() || s[i] != ':') return bad();
+                i++;
+                j.obj.emplace_back(k.str, parse_json(s, i));
+            } else {
+                j.arr.push_back(parse_json(s, i));
+            }
+            ws();
+            if (i < s.size() && s[i] == ',') { i++; continue; }
+            if (i < s.size() && s[i] == (c == '{' ? '}' : ']')) { i++; return j; }
+            return bad();
+        }
+    }
+    if (c == '"') {
+        j.kind = Json::String;
+        for (i++; i < s.size() && s[i] != '"'; i++) {
+            if (s[i] != '\\') { j.str += s[i]; continue; }
+            if (++i >= s.size()) return bad();
+            const char e = s[i];
+            if (e == 'u' && i + 4 < s.size()) {         // \uXXXX as UTF-8
+                unsigned u = std::stoul(s.substr(i + 1, 4), nullptr, 16);
+                i += 4;
+                if (u < 0x80) j.str += (char)u;
+                else if (u < 0x800) { j.str += (char)(0xC0 | u >> 6); j.str += (char)(0x80 | (u & 0x3F)); }
+                else { j.str += (char)(0xE0 | u >> 12); j.str += (char)(0x80 | (u >> 6 & 0x3F)); j.str += (char)(0x80 | (u & 0x3F)); }
+            } else {
+                j.str += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e == 'b' ? '\b' : e == 'f' ? '\f' : e;
+            }
+        }
+        if (i >= s.size()) return bad();
+        i++;
+        return j;
+    }
+    if (s.compare(i, 4, "null") == 0) { i += 4; return j; }
+    if (s.compare(i, 4, "true") == 0) { i += 4; j.kind = Json::Bool; j.b = true; return j; }
+    if (s.compare(i, 5, "false") == 0) { i += 5; j.kind = Json::Bool; return j; }
+    char* e = nullptr;
+    j.num = std::strtod(s.c_str() + i, &e);
+    if (e == s.c_str() + i) return bad();
+    j.kind = Json::Number;
+    i = e - s.c_str();
+    return j;
+}
+inline std::vector<double> nums(const Json& a) {
+    std::vector<double> v;
+    for (const auto& e : a.arr) v.push_back(e.number());
+    return v;
+}
+// A matrix, tensor or tessar from its JSON
+template <size_t N> Grid<N> grid_json(const Json& g) {
+    Grid<N> t;
+    const auto& ax = g["axes"].arr;
+    if (ax.size() != N) throw std::runtime_error("a stream sample isn't a " + Grid<N>::word());
+    for (size_t k = 0; k < N; k++) {
+        t.names.push_back(ax[k]["name"].str);
+        t.coords.push_back(nums(ax[k]["coords"]));
+        t.units[k] = ax[k]["units"].str;
+    }
+    const Json& v = g["values"];
+    const bool cx = v.kind == Json::Object;
+    std::function<void(const Json&, size_t, std::vector<double>&)> flat = [&](const Json& a, size_t d, std::vector<double>& out) {
+        if (d == N) { out.push_back(a.number()); return; }
+        for (const auto& e : a.arr) flat(e, d + 1, out);
+    };
+    flat(cx ? v["re"] : v, 0, t.cells);
+    if (cx) {
+        flat(v["im"], 0, t.imag);
+        for (size_t c = 0; c < t.cells.size(); c++) if (std::isnan(t.cells[c])) t.imag[c] = NAN;
+    }
+    for (const auto& r : g["regions"].arr) {
+        std::vector<std::array<size_t, N>> cs;
+        for (const auto& c : r["cells"].arr) {
+            std::array<size_t, N> a{};
+            for (size_t k = 0; k < N && k < c.arr.size(); k++) a[k] = (size_t)c.arr[k].number();
+            cs.push_back(a);
+        }
+        t.regs.emplace_back(r["id"].str, cs);
+    }
+    if (g["lattice"].kind == Json::Object) {
+        t.lattice.type = g["lattice"]["type"].str;
+        t.lattice.parity = (int)g["lattice"]["parity"].number();
+    }
+    return t;
+}
+// Sample i of a stream's values, as V; how many samples the values hold
+template <class V> V sample_json(const Json& vals, size_t i) {
+    auto part = [&](const char* k) -> const Json& { return vals[k].arr.at(i); };
+    if constexpr (std::is_same_v<V, double>) return vals.arr.at(i).number();
+    else if constexpr (std::is_same_v<V, Complex>) return {part("re").number(), part("im").number()};
+    else if constexpr (std::is_same_v<V, Quaternion>) return {part("w").number(), part("x").number(), part("y").number(), part("z").number()};
+    else if constexpr (std::is_same_v<V, std::vector<double>>) return nums(vals.arr.at(i));
+    else if constexpr (std::is_same_v<V, std::vector<Complex>>) {
+        auto re = nums(part("re")), im = nums(part("im"));
+        V v;
+        for (size_t k = 0; k < re.size(); k++) v.emplace_back(re[k], k < im.size() ? im[k] : NAN);
+        return v;
+    } else if constexpr (std::is_same_v<V, std::vector<Quaternion>>) {
+        auto w = nums(part("w")), x = nums(part("x")), y = nums(part("y")), z = nums(part("z"));
+        V v;
+        for (size_t k = 0; k < w.size(); k++) v.push_back({w[k], x.at(k), y.at(k), z.at(k)});
+        return v;
+    } else {
+        return grid_json<std::tuple_size_v<decltype(std::declval<V>().extents())>>(vals.arr.at(i));
+    }
+}
+inline size_t samples_json(const Json& vals) {
+    if (vals.kind == Json::Object) return (vals["re"].kind == Json::Array ? vals["re"] : vals["w"]).arr.size();
+    return vals.arr.size();
+}
+template <class V> std::string kind_word() {
+    if constexpr (std::is_same_v<V, double>) return "float";
+    else if constexpr (std::is_same_v<V, Complex> || std::is_same_v<V, Quaternion> || std::is_same_v<V, std::vector<double>> ||
+                       std::is_same_v<V, std::vector<Complex>> || std::is_same_v<V, std::vector<Quaternion>>) return kind(V{});
+    else return V::word();
+}
+template <class V> struct Rows {
+    std::vector<double> x;
+    std::vector<V> v;
+    long long count = 0;
+    bool ended = false;
+};
+// A stream's window, its samples ever written and whether it has ended; empty if caught between writes
+template <class V> Rows<V> read_rows(const std::string& path) {
+    Rows<V> r;
+    if constexpr (std::is_same_v<V, double>) {
+        auto s = read_stream(path);
+        r.x = s.x, r.v = s.v, r.count = s.count, r.ended = s.ended;
+    } else {
+        std::ifstream f(path);
+        if (!f) return r;
+        std::stringstream ss;
+        ss << f.rdbuf();
+        Json j;
+        try { size_t i = 0; j = parse_json(ss.str(), i); } catch (const std::exception&) { return r; }
+        const std::string type = j["type"].str, want = kind_word<V>();
+        if (type == "stream") return r;          // no samples yet
+        const std::string kind = type.substr(std::min(type.size(), type.find("::", 8) + 2));
+        if (kind.compare(0, want.size(), want) != 0)
+            throw std::runtime_error(path + " is " + type + ", not a stream of " + want);
+        const Json& val = j["value"];
+        r.x = nums(val["x"]);
+        if (samples_json(val["values"]) != r.x.size()) return Rows<V>{};
+        for (size_t i = 0; i < r.x.size(); i++) r.v.push_back(sample_json<V>(val["values"], i));
+        r.count = val["count"].kind == Json::Number ? (long long)val["count"].num : (long long)r.x.size();
+        r.ended = val["ended"].kind == Json::Bool && val["ended"].b;
+    }
+    return r;
+}
+}  // namespace detail
+
+// A stream input: auto s = signet::in<signet::StreamIn>("volts") for real samples; ComplexStreamIn,
+// QuaternionStreamIn, VectorStreamIn, ComplexVectorStreamIn, QuaternionVectorStreamIn, MatrixStreamIn,
+// TensorStreamIn and TessarStreamIn for the rest. while (s.next(t, v)) follows it sample by sample until its module
+// ends; s.latest(t, v) is the newest sample (false before the first); s.window(x, v) the samples kept; s.ended()
+// whether its module has ended.
+template <class V> class StreamInOf {
   public:
-    explicit StreamIn(std::vector<std::string> paths) : paths_(std::move(paths)), seen_(paths_.size(), 0) {}
-    bool latest(double& t, double& v) const {
-        std::vector<double> x, y;
+    explicit StreamInOf(std::vector<std::string> paths) : paths_(std::move(paths)), seen_(paths_.size(), 0) {}
+    bool latest(double& t, V& v) const {
+        std::vector<double> x;
+        std::vector<V> y;
         window(x, y);
         if (x.empty()) return false;
         t = x.back();
         v = y.back();
         return true;
     }
-    void window(std::vector<double>& x, std::vector<double>& v) const {
-        std::vector<std::pair<double, double>> rows;
+    void window(std::vector<double>& x, std::vector<V>& v) const {
+        std::vector<std::pair<double, V>> rows;
         for (const auto& p : paths_) {
-            auto r = detail::read_stream(p);
+            auto r = detail::read_rows<V>(p);
             for (size_t i = 0; i < r.x.size(); i++) rows.emplace_back(r.x[i], r.v[i]);
         }
         std::stable_sort(rows.begin(), rows.end(), [](auto& a, auto& b) { return a.first < b.first; });
@@ -7326,15 +7512,15 @@ class StreamIn {
         for (auto& r : rows) { x.push_back(r.first); v.push_back(r.second); }
     }
     bool ended() const {
-        for (const auto& p : paths_) if (!detail::read_stream(p).ended) return false;
+        for (const auto& p : paths_) if (!detail::read_rows<V>(p).ended) return false;
         return true;
     }
-    bool next(double& t, double& v) {
+    bool next(double& t, V& v) {
         while (queue_.empty()) {
             bool done = true;
-            std::vector<std::pair<double, double>> got;
+            std::vector<std::pair<double, V>> got;
             for (size_t k = 0; k < paths_.size(); k++) {
-                auto r = detail::read_stream(paths_[k]);
+                auto r = detail::read_rows<V>(paths_[k]);
                 long long n = std::min<long long>(r.count - seen_[k], (long long)r.x.size());
                 for (long long i = (long long)r.x.size() - n; n > 0 && i < (long long)r.x.size(); i++) got.emplace_back(r.x[i], r.v[i]);
                 seen_[k] = std::max(seen_[k], r.count);
@@ -7356,16 +7542,25 @@ class StreamIn {
   private:
     std::vector<std::string> paths_;
     std::vector<long long> seen_;
-    std::deque<std::pair<double, double>> queue_;
+    std::deque<std::pair<double, V>> queue_;
 };
+using StreamIn = StreamInOf<double>;
+using ComplexStreamIn = StreamInOf<Complex>;
+using QuaternionStreamIn = StreamInOf<Quaternion>;
+using VectorStreamIn = StreamInOf<std::vector<double>>;
+using ComplexVectorStreamIn = StreamInOf<std::vector<Complex>>;
+using QuaternionVectorStreamIn = StreamInOf<std::vector<Quaternion>>;
+using MatrixStreamIn = StreamInOf<Matrix>;
+using TensorStreamIn = StreamInOf<Tensor>;
+using TessarStreamIn = StreamInOf<Tessar>;
 
 namespace detail {
-template <> struct Reader<StreamIn> {
-    static StreamIn read(const std::string& n, const Record& r) {
+template <class V> struct Reader<StreamInOf<V>> {
+    static StreamInOf<V> read(const std::string& n, const Record& r) {
         need(n, r, "st", "a stream");
         std::vector<std::string> paths;
         for (const auto& t : r.tok) paths.push_back(unescape(t));
-        return StreamIn(paths);
+        return StreamInOf<V>(paths);
     }
 };
 }  // namespace detail
@@ -7377,7 +7572,7 @@ namespace sf = signet;   // for modules written against the older starfire_signa
 _RS_HELPER = r'''// signet.rs:  SIGNALS FOR RUST MODULES (standard library only)
 // AUTHOR:     DANIEL DESAI
 // UPDATED:    2026-12-23
-// VERSION:    0.8.0
+// VERSION:    0.8.1
 //
 // Built into signet.py: Signet and Starfire compile a module against this as the crate `signet`, so a
 // module just says `use signet::{get_f64, put};`. Inputs: get_f64("voltage"). Outputs: put("power", &power, "float").
@@ -7586,6 +7781,31 @@ pub fn get_series(name: &str) -> Series<f64> {
     }
 }
 
+// A series of vectors: xv, xvc, xvq (domain, n, m, x..., then n vectors of m values, w numbers each)
+fn vec_series<V>(name: &str, shape: &str, want: &str, w: usize, f: fn(&[String]) -> V) -> Series<Vec<V>> {
+    let r = rec(name, shape, want);
+    let n: usize = r.tok[1].parse().unwrap_or(0);
+    let m: usize = r.tok[2].parse().unwrap_or(0);
+    let vals = &r.tok[3 + n..3 + n + n * m * w];
+    Series {
+        domain: r.tok[0].clone(),
+        x: r.tok[3..3 + n].iter().map(|t| num(t)).collect(),
+        values: (0..n).map(|i| vals[i * m * w..(i + 1) * m * w].chunks(w).map(f).collect()).collect(),
+    }
+}
+
+pub fn get_vec_series(name: &str) -> Series<Vec<f64>> {
+    vec_series(name, "xv", "a series of real vectors", 1, |p| num(&p[0]))
+}
+
+pub fn get_vec_complex_series(name: &str) -> Series<Vec<Complex>> {
+    vec_series(name, "xvc", "a series of complex vectors", 2, |p| Complex { re: num(&p[0]), im: num(&p[1]) })
+}
+
+pub fn get_vec_quaternion_series(name: &str) -> Series<Vec<Quaternion>> {
+    vec_series(name, "xvq", "a series of quaternion vectors", 4, quat)
+}
+
 pub fn get_complex_series(name: &str) -> Series<Complex> {
     let r = rec(name, "xc", "a complex series");
     let n: usize = r.tok[1].parse().unwrap_or(0);
@@ -7729,19 +7949,27 @@ fn emit(name: &str, json: &str, ty: &str) {
 /// What a stream holds: f64, Complex or Quaternion.
 pub trait StreamValue: Copy {
     const KIND: &'static str;
+    const RANK: usize;                  // 0 real, 1 complex, 2 quaternion: a stream reads any rank up to its own
     fn jvalues(v: &[Self]) -> String;
+    fn from_parts(p: [f64; 4]) -> Self;
 }
 impl StreamValue for f64 {
     const KIND: &'static str = "float";
+    const RANK: usize = 0;
     fn jvalues(v: &[f64]) -> String { jlist(v, |e| jnum(*e)) }
+    fn from_parts(p: [f64; 4]) -> f64 { p[0] }
 }
 impl StreamValue for Complex {
     const KIND: &'static str = "complex";
+    const RANK: usize = 1;
     fn jvalues(v: &[Complex]) -> String { jcomplexes(v) }
+    fn from_parts(p: [f64; 4]) -> Complex { Complex { re: p[0], im: p[1] } }
 }
 impl StreamValue for Quaternion {
     const KIND: &'static str = "quaternion";
+    const RANK: usize = 2;
     fn jvalues(v: &[Quaternion]) -> String { jquats(v) }
+    fn from_parts(p: [f64; 4]) -> Quaternion { Quaternion { w: p[0], x: p[1], y: p[2], z: p[3] } }
 }
 
 /// An output stream: `let mut s = Stream::<f64>::new("volts", "time", 1024); s.write(t, v);`. Its .sig keeps the
@@ -7808,60 +8036,79 @@ fn numbers(s: &str, at: Option<usize>) -> Vec<f64> {
     s[i + 1..end].split(',').map(str::trim).filter(|t| !t.is_empty()).map(|t| if t == "null" { f64::NAN } else { num(t) }).collect()
 }
 
-fn read_stream(path: &str) -> (Vec<f64>, Vec<f64>, u64, bool) {
+fn read_stream<V: StreamValue>(path: &str) -> (Vec<f64>, Vec<V>, u64, bool) {
     let Ok(s) = std::fs::read_to_string(path) else { return (Vec::new(), Vec::new(), 0, false) };
     let vi = key(&s, "values");
-    if vi.map_or(false, |i| s[i..].starts_with('{') || s[i..].starts_with("[[") || s[i..].starts_with("[{")) {
-        fail(&format!("{path} holds complex, quaternion, vector or array samples: read it in Python or Julia"));
+    if vi.map_or(false, |i| s[i..].starts_with("[[") || s[i..].starts_with("[{")) {
+        fail(&format!("{path} holds vector or array samples: read it in C++, Python or Julia"));
     }
-    let (x, v) = (numbers(&s, key(&s, "x")), numbers(&s, vi));
-    if x.len() != v.len() { return (Vec::new(), Vec::new(), 0, false); }     // caught between writes
+    let obj = vi.filter(|&i| s[i..].starts_with('{'));
+    let has = obj.map_or(0, |i| if key(&s[i..], "w").is_some() { 2 } else { 1 });
+    if has > V::RANK {
+        fail(&format!("{path} is a {} stream: read it with get_{}_stream", ["", "complex", "quaternion"][has], ["", "complex", "quaternion"][has]));
+    }
+    let x = numbers(&s, key(&s, "x"));
+    let parts: Vec<Vec<f64>> = match obj {
+        Some(i) => (if has == 2 { &["w", "x", "y", "z"][..] } else { &["re", "im"][..] }).iter()
+            .map(|k| numbers(&s[i..], key(&s[i..], k))).collect(),
+        None => vec![numbers(&s, vi)],
+    };
+    if parts.iter().any(|p| p.len() != x.len()) { return (Vec::new(), Vec::new(), 0, false); }     // caught between writes
+    let v = (0..x.len()).map(|i| {
+        let mut q = [0.0; 4];
+        for (k, p) in parts.iter().enumerate() { q[k] = p[i]; }
+        V::from_parts(q)
+    }).collect();
     let count = key(&s, "count").map(|i| s[i..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0))
         .unwrap_or(x.len() as u64);
     let ended = key(&s, "ended").map_or(false, |i| s[i..].starts_with('t'));
     (x, v, count, ended)
 }
 
-/// A real stream input: `let mut s = get_stream("volts");`. `for (t, v) in &mut s` (or `s.next()`) follows it
-/// sample by sample until its module ends; `s.latest()` is the newest sample; `s.window()` the samples kept.
-pub struct StreamIn {
+/// A stream input: `let mut s = get_stream("volts");` (real), `get_complex_stream`, `get_quaternion_stream`.
+/// `for (t, v) in &mut s` (or `s.next()`) follows it sample by sample until its module ends; `s.latest()` is the
+/// newest sample; `s.window()` the samples kept.
+pub struct StreamIn<V: StreamValue = f64> {
     paths: Vec<String>,
     seen: Vec<u64>,
-    queue: VecDeque<(f64, f64)>,
+    queue: VecDeque<(f64, V)>,
 }
 
-pub fn get_stream(name: &str) -> StreamIn {
+fn stream_in<V: StreamValue>(name: &str) -> StreamIn<V> {
     let r = rec(name, "st", "a stream");
     let paths: Vec<String> = r.tok.iter().map(|t| unescape(t)).collect();
     StreamIn { seen: vec![0; paths.len()], paths, queue: VecDeque::new() }
 }
+pub fn get_stream(name: &str) -> StreamIn<f64> { stream_in(name) }
+pub fn get_complex_stream(name: &str) -> StreamIn<Complex> { stream_in(name) }
+pub fn get_quaternion_stream(name: &str) -> StreamIn<Quaternion> { stream_in(name) }
 
-impl StreamIn {
-    pub fn window(&self) -> Vec<(f64, f64)> {
-        let mut rows: Vec<(f64, f64)> = Vec::new();
+impl<V: StreamValue> StreamIn<V> {
+    pub fn window(&self) -> Vec<(f64, V)> {
+        let mut rows: Vec<(f64, V)> = Vec::new();
         for p in &self.paths {
-            let (x, v, _, _) = read_stream(p);
+            let (x, v, _, _) = read_stream::<V>(p);
             rows.extend(x.into_iter().zip(v));
         }
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
         rows
     }
-    pub fn latest(&self) -> Option<(f64, f64)> {
+    pub fn latest(&self) -> Option<(f64, V)> {
         self.window().last().copied()
     }
     pub fn ended(&self) -> bool {
-        self.paths.iter().all(|p| read_stream(p).3)
+        self.paths.iter().all(|p| read_stream::<V>(p).3)
     }
 }
 
-impl Iterator for StreamIn {
-    type Item = (f64, f64);
-    fn next(&mut self) -> Option<(f64, f64)> {
+impl<V: StreamValue> Iterator for StreamIn<V> {
+    type Item = (f64, V);
+    fn next(&mut self) -> Option<(f64, V)> {
         while self.queue.is_empty() {
             let mut done = true;
-            let mut got: Vec<(f64, f64)> = Vec::new();
+            let mut got: Vec<(f64, V)> = Vec::new();
             for (k, p) in self.paths.iter().enumerate() {
-                let (x, v, count, ended) = read_stream(p);
+                let (x, v, count, ended) = read_stream::<V>(p);
                 let n = (count.saturating_sub(self.seen[k]) as usize).min(x.len());
                 got.extend(x[x.len() - n..].iter().copied().zip(v[v.len() - n..].iter().copied()));
                 self.seen[k] = self.seen[k].max(count);
@@ -7881,7 +8128,7 @@ impl Iterator for StreamIn {
 _ADS_HELPER = r'''--  signet.ads:  SIGNALS FOR ADA MODULES (Ada 2012, standard library only)
 --  AUTHOR:      DANIEL DESAI
 --  UPDATED:     2026-12-23
---  VERSION:     0.8.0
+--  VERSION:     0.8.1
 --
 --  Built into signet.py: Signet and Starfire put this on the compiler's search path, so a module
 --  just says "with Signet;". Inputs: Signet.Get_Float ("voltage"). Outputs: Signet.Put ("power", P, "float").
@@ -7926,6 +8173,29 @@ package Signet is
       Values : Quaternion_Vector (1 .. N);
    end record;
 
+   --  A series of vectors, each M long: Values (I, K) is sample I's element K
+   type Float_Matrix      is array (Positive range <>, Positive range <>) of Long_Float;
+   type Complex_Matrix    is array (Positive range <>, Positive range <>) of Complex;
+   type Quaternion_Matrix is array (Positive range <>, Positive range <>) of Quaternion;
+
+   type Vector_Series (N, M : Natural) is record
+      Domain : Text;
+      X      : Float_Vector (1 .. N);
+      Values : Float_Matrix (1 .. N, 1 .. M);
+   end record;
+
+   type Complex_Vector_Series (N, M : Natural) is record
+      Domain : Text;
+      X      : Float_Vector (1 .. N);
+      Values : Complex_Matrix (1 .. N, 1 .. M);
+   end record;
+
+   type Quaternion_Vector_Series (N, M : Natural) is record
+      Domain : Text;
+      X      : Float_Vector (1 .. N);
+      Values : Quaternion_Matrix (1 .. N, 1 .. M);
+   end record;
+
    function Has (Name : String) return Boolean;
 
    --  Inputs; null reads as NaN
@@ -7943,6 +8213,9 @@ package Signet is
    function Get_Quaternion     (Name : String) return Quaternion;      --  a real or complex number promotes
    function Get_Quaternions    (Name : String) return Quaternion_Vector;
    function Get_Quaternion_Series (Name : String) return Quaternion_Series;
+   function Get_Vector_Series     (Name : String) return Vector_Series;
+   function Get_Complex_Vector_Series    (Name : String) return Complex_Vector_Series;
+   function Get_Quaternion_Vector_Series (Name : String) return Quaternion_Vector_Series;
 
    --  Outputs: <prefix>-<module>.<name>.sig. Kind is the Signet type ("float", "vector::float", ...),
    --  or "" for the value's own; a float Kind turns whole numbers into floats.
@@ -7990,8 +8263,9 @@ package Signet is
    procedure Write (S : in out Complex_Stream; T : Long_Float; Value : Complex);
    procedure Write (S : in out Quaternion_Stream; T : Long_Float; Value : Quaternion);
 
-   --  A real stream input: S : Signet.Stream_In := Signet.Get_Stream ("volts"); then
-   --  while Signet.Next (S, T, V) loop ... end loop follows it sample by sample until its module ends.
+   --  A stream input: S : Signet.Stream_In := Signet.Get_Stream ("volts"); then
+   --  while Signet.Next (S, T, V) loop ... end loop follows it sample by sample until its module ends; V is a
+   --  Long_Float, Complex or Quaternion, and reads a stream of that kind or a simpler one.
    --  Signet.Latest (S, T, V) is False before the first sample; Signet.Ended (S) once its module has ended.
    type Stream_In is record
       Path : Text;
@@ -8000,7 +8274,11 @@ package Signet is
 
    function Get_Stream (Name : String) return Stream_In;
    function Next   (S : in out Stream_In; T, Value : out Long_Float) return Boolean;
+   function Next   (S : in out Stream_In; T : out Long_Float; Value : out Complex) return Boolean;
+   function Next   (S : in out Stream_In; T : out Long_Float; Value : out Quaternion) return Boolean;
    function Latest (S : Stream_In; T, Value : out Long_Float) return Boolean;
+   function Latest (S : Stream_In; T : out Long_Float; Value : out Complex) return Boolean;
+   function Latest (S : Stream_In; T : out Long_Float; Value : out Quaternion) return Boolean;
    function Ended  (S : Stream_In) return Boolean;
 
 end Signet;
@@ -8008,7 +8286,7 @@ end Signet;
 _ADB_HELPER = r'''--  signet.adb:  SIGNALS FOR ADA MODULES (body)
 --  AUTHOR:      DANIEL DESAI
 --  UPDATED:     2026-12-23
---  VERSION:     0.8.0
+--  VERSION:     0.8.1
 
 with Ada.Containers.Vectors;
 with Ada.Environment_Variables;
@@ -8372,6 +8650,60 @@ package body Signet is
       return R;
    end Get_Quaternion_Series;
 
+   --  A series of vectors: xv, xvc, xvq (domain, n, m, x..., then n vectors of m values)
+   function Get_Vector_Series (Name : String) return Vector_Series is
+      It : constant Item := Get (Name, "xv", "a series of real vectors");
+      T  : constant Text_Vector := Tokens (To_String (It.Data));
+      N  : constant Natural := Natural'Value (To_String (T (T'First + 1)));
+      M  : constant Natural := Natural'Value (To_String (T (T'First + 2)));
+      R  : Vector_Series (N, M);
+   begin
+      R.Domain := T (T'First);
+      for I in 1 .. N loop
+         R.X (I) := Num (To_String (T (T'First + 2 + I)));
+         for K in 1 .. M loop
+            R.Values (I, K) := Num (To_String (T (T'First + 2 + N + M * (I - 1) + K)));
+         end loop;
+      end loop;
+      return R;
+   end Get_Vector_Series;
+
+   function Get_Complex_Vector_Series (Name : String) return Complex_Vector_Series is
+      It : constant Item := Get (Name, "xvc", "a series of complex vectors");
+      T  : constant Text_Vector := Tokens (To_String (It.Data));
+      N  : constant Natural := Natural'Value (To_String (T (T'First + 1)));
+      M  : constant Natural := Natural'Value (To_String (T (T'First + 2)));
+      R  : Complex_Vector_Series (N, M);
+      J  : Positive;
+   begin
+      R.Domain := T (T'First);
+      for I in 1 .. N loop
+         R.X (I) := Num (To_String (T (T'First + 2 + I)));
+         for K in 1 .. M loop
+            J := T'First + 3 + N + 2 * (M * (I - 1) + K - 1);
+            R.Values (I, K) := (Num (To_String (T (J))), Num (To_String (T (J + 1))));
+         end loop;
+      end loop;
+      return R;
+   end Get_Complex_Vector_Series;
+
+   function Get_Quaternion_Vector_Series (Name : String) return Quaternion_Vector_Series is
+      It : constant Item := Get (Name, "xvq", "a series of quaternion vectors");
+      T  : constant Text_Vector := Tokens (To_String (It.Data));
+      N  : constant Natural := Natural'Value (To_String (T (T'First + 1)));
+      M  : constant Natural := Natural'Value (To_String (T (T'First + 2)));
+      R  : Quaternion_Vector_Series (N, M);
+   begin
+      R.Domain := T (T'First);
+      for I in 1 .. N loop
+         R.X (I) := Num (To_String (T (T'First + 2 + I)));
+         for K in 1 .. M loop
+            R.Values (I, K) := Quat (T, T'First + 3 + N + 4 * (M * (I - 1) + K - 1));
+         end loop;
+      end loop;
+      return R;
+   end Get_Quaternion_Vector_Series;
+
    --  JSON text. NaN and infinity are null, and a float always shows a "."
    function Trim (S : String) return String is
       A : Natural := S'First;
@@ -8673,8 +9005,10 @@ package body Signet is
    end Write;
 
    --  A stream's .sig, read without a JSON library
+   --  Each sample as a quaternion (a complex one as W + Xi)
    type Stream_Read (N : Natural) is record
-      X, V  : Float_Vector (1 .. N);
+      X     : Float_Vector (1 .. N);
+      V     : Quaternion_Vector (1 .. N);
       Count : Long_Long_Integer;
       Done  : Boolean;
    end record;
@@ -8751,23 +9085,40 @@ package body Signet is
       end;
    end Numbers;
 
-   function Read_Stream (Path : String) return Stream_Read is
-      S  : constant String := Read_File (Path);
-      VI : constant Natural := Key_At (S, "values");
+   --  Rank: 0 real, 1 complex, 2 quaternion; a stream of a higher rank is refused
+   function Read_Stream (Path : String; Rank : Natural) return Stream_Read is
+      S   : constant String := Read_File (Path);
+      VI  : constant Natural := Key_At (S, "values");
+      Has : Natural := 0;
+      Empty : constant Stream_Read := (N => 0, X => (others => 0.0), V => (others => (0.0, 0.0, 0.0, 0.0)), Count => 0, Done => False);
    begin
-      if VI /= 0 and then (S (VI) = '{' or else (VI < S'Last and then S (VI) = '[' and then S (VI + 1) in '[' | '{')) then
-         raise Error with Path & " holds complex, quaternion, vector or array samples: read it in Python or Julia";
+      if VI /= 0 and then VI < S'Last and then S (VI) = '[' and then S (VI + 1) in '[' | '{' then
+         raise Error with Path & " holds vector or array samples: read it in C++, Python or Julia";
+      end if;
+      if VI /= 0 and then S (VI) = '{' then
+         Has := (if Key_At (S (VI .. S'Last), "w") /= 0 then 2 else 1);
+      end if;
+      if Has > Rank then
+         raise Error with Path & " is a " & (if Has = 2 then "quaternion" else "complex") & " stream: read it into a "
+           & (if Has = 2 then "Quaternion" else "Complex");
       end if;
       declare
-         X   : constant Float_Vector := Numbers (S, Key_At (S, "x"));
-         V   : constant Float_Vector := Numbers (S, VI);
-         CI  : constant Natural := Key_At (S, "count");
-         EI  : constant Natural := Key_At (S, "ended");
-         Cnt : Long_Long_Integer := X'Length;
+         Tail : constant String := (if VI = 0 then "" else S (VI .. S'Last));
+         X    : constant Float_Vector := Numbers (S, Key_At (S, "x"));
+         P1   : constant Float_Vector := (case Has is when 0 => Numbers (S, VI), when 1 => Numbers (S, Key_At (Tail, "re")),
+                                          when others => Numbers (S, Key_At (Tail, "w")));
+         P2   : constant Float_Vector := (case Has is when 0 => P1, when 1 => Numbers (S, Key_At (Tail, "im")),
+                                          when others => Numbers (S, Key_At (Tail, "x")));
+         P3   : constant Float_Vector := (if Has = 2 then Numbers (S, Key_At (Tail, "y")) else P1);
+         P4   : constant Float_Vector := (if Has = 2 then Numbers (S, Key_At (Tail, "z")) else P1);
+         CI   : constant Natural := Key_At (S, "count");
+         EI   : constant Natural := Key_At (S, "ended");
+         Cnt  : Long_Long_Integer := X'Length;
          Last : Natural;
+         R    : Stream_Read (X'Length);
       begin
-         if X'Length /= V'Length then        --  caught between writes: try again
-            return (N => 0, X => (others => 0.0), V => (others => 0.0), Count => 0, Done => False);
+         if P1'Length /= X'Length or else P2'Length /= X'Length or else P3'Length /= X'Length or else P4'Length /= X'Length then
+            return Empty;                      --  caught between writes: try again
          end if;
          if CI /= 0 then
             Last := CI;
@@ -8776,7 +9127,16 @@ package body Signet is
             end loop;
             Cnt := Long_Long_Integer'Value (S (CI .. Last - 1));
          end if;
-         return (N => X'Length, X => X, V => V, Count => Cnt, Done => EI /= 0 and then S (EI) = 't');
+         R.X := X;
+         for I in 1 .. X'Length loop
+            R.V (I) := (W => P1 (P1'First + I - 1),
+                        X => (if Has >= 1 then P2 (P2'First + I - 1) else 0.0),
+                        Y => (if Has = 2 then P3 (P3'First + I - 1) else 0.0),
+                        Z => (if Has = 2 then P4 (P4'First + I - 1) else 0.0));
+         end loop;
+         R.Count := Cnt;
+         R.Done := EI /= 0 and then S (EI) = 't';
+         return R;
       end;
    end Read_Stream;
 
@@ -8790,13 +9150,13 @@ package body Signet is
       return (Path => To_Unbounded_String (Unescape (To_String (T (T'First)))), Seen => 0);
    end Get_Stream;
 
-   function Next (S : in out Stream_In; T, Value : out Long_Float) return Boolean is
+   function Next_Q (S : in out Stream_In; Rank : Natural; T : out Long_Float; Value : out Quaternion) return Boolean is
    begin
       T := 0.0;
-      Value := 0.0;
+      Value := (0.0, 0.0, 0.0, 0.0);
       loop
          declare
-            R : constant Stream_Read := Read_Stream (To_String (S.Path));
+            R : constant Stream_Read := Read_Stream (To_String (S.Path), Rank);
          begin
             if R.Count > S.Seen and then R.N > 0 then
                declare
@@ -8814,24 +9174,66 @@ package body Signet is
          end;
          delay 0.02;
       end loop;
-   end Next;
+   end Next_Q;
 
-   function Latest (S : Stream_In; T, Value : out Long_Float) return Boolean is
-      R : constant Stream_Read := Read_Stream (To_String (S.Path));
+   function Latest_Q (S : Stream_In; Rank : Natural; T : out Long_Float; Value : out Quaternion) return Boolean is
+      R : constant Stream_Read := Read_Stream (To_String (S.Path), Rank);
    begin
       T := 0.0;
-      Value := 0.0;
+      Value := (0.0, 0.0, 0.0, 0.0);
       if R.N = 0 then
          return False;
       end if;
       T := R.X (R.N);
       Value := R.V (R.N);
       return True;
+   end Latest_Q;
+
+   function Next (S : in out Stream_In; T, Value : out Long_Float) return Boolean is
+      Q : Quaternion;
+      Got : constant Boolean := Next_Q (S, 0, T, Q);
+   begin
+      Value := Q.W;
+      return Got;
+   end Next;
+
+   function Next (S : in out Stream_In; T : out Long_Float; Value : out Complex) return Boolean is
+      Q : Quaternion;
+      Got : constant Boolean := Next_Q (S, 1, T, Q);
+   begin
+      Value := (Q.W, Q.X);
+      return Got;
+   end Next;
+
+   function Next (S : in out Stream_In; T : out Long_Float; Value : out Quaternion) return Boolean is
+   begin
+      return Next_Q (S, 2, T, Value);
+   end Next;
+
+   function Latest (S : Stream_In; T, Value : out Long_Float) return Boolean is
+      Q : Quaternion;
+      Got : constant Boolean := Latest_Q (S, 0, T, Q);
+   begin
+      Value := Q.W;
+      return Got;
+   end Latest;
+
+   function Latest (S : Stream_In; T : out Long_Float; Value : out Complex) return Boolean is
+      Q : Quaternion;
+      Got : constant Boolean := Latest_Q (S, 1, T, Q);
+   begin
+      Value := (Q.W, Q.X);
+      return Got;
+   end Latest;
+
+   function Latest (S : Stream_In; T : out Long_Float; Value : out Quaternion) return Boolean is
+   begin
+      return Latest_Q (S, 2, T, Value);
    end Latest;
 
    function Ended (S : Stream_In) return Boolean is
    begin
-      return Read_Stream (To_String (S.Path)).Done;
+      return Read_Stream (To_String (S.Path), 2).Done;
    end Ended;
 
 end Signet;
@@ -8839,7 +9241,7 @@ end Signet;
 _F90_HELPER = r'''! signet.f90:  SIGNALS FOR FORTRAN MODULES (Fortran 2008, standard library only)
 ! AUTHOR:      DANIEL DESAI
 ! UPDATED:     2026-12-23
-! VERSION:     0.8.0
+! VERSION:     0.8.1
 !
 ! Built into signet.py: Signet and Starfire compile a module with this on the search path, so a module
 ! just says "use signet". Inputs: call signet_get("voltage", v). Outputs: call signet_put("power", p, "float").
@@ -8851,6 +9253,7 @@ module signet
   implicit none
   private
   public :: signet_has, signet_get, signet_put, signet_text, signet_series, signet_cseries, signet_quaternion, signet_qseries
+  public :: signet_vseries, signet_cvseries, signet_qvseries
   public :: signet_stream, signet_stream_open, signet_stream_write
   public :: signet_stream_in, signet_get_stream, signet_stream_next, signet_stream_latest, signet_stream_ended
 
@@ -8874,6 +9277,21 @@ module signet
     real(8), allocatable :: x(:)
     type(signet_quaternion), allocatable :: values(:)
   end type
+  ! A series of vectors, each the same length: values(:, i) is sample i
+  type :: signet_vseries
+    character(:), allocatable :: domain
+    real(8), allocatable :: x(:), values(:, :)
+  end type
+  type :: signet_cvseries
+    character(:), allocatable :: domain
+    real(8), allocatable :: x(:)
+    complex(8), allocatable :: values(:, :)
+  end type
+  type :: signet_qvseries
+    character(:), allocatable :: domain
+    real(8), allocatable :: x(:)
+    type(signet_quaternion), allocatable :: values(:, :)
+  end type
   ! An output stream: call signet_stream_open(s, 'volts'), then call signet_stream_write(s, t, v) with a real(8),
   ! complex(8) or type(signet_quaternion) v. Its .sig keeps the last window samples (1024 unless given), rewritten
   ! whole at each write.
@@ -8884,8 +9302,9 @@ module signet
     complex(8), allocatable :: cvalues(:)
     type(signet_quaternion), allocatable :: qvalues(:)
   end type
-  ! A real stream input: call signet_get_stream('volts', s), then do while (signet_stream_next(s, t, v)) ... end do
-  ! follows it sample by sample until its module ends. signet_stream_latest(s, t, v) is .false. before the first
+  ! A stream input: call signet_get_stream('volts', s), then do while (signet_stream_next(s, t, v)) ... end do
+  ! follows it sample by sample until its module ends; v is real(8), complex(8) or type(signet_quaternion), and
+  ! reads any stream of that kind or a simpler one. signet_stream_latest(s, t, v) is .false. before the first
   ! sample; signet_stream_ended(s) is .true. once its module has ended.
   type :: signet_stream_in
     character(:), allocatable :: path
@@ -8901,7 +9320,7 @@ module signet
   interface signet_get
     module procedure get_real, get_int4, get_int8, get_logical, get_text, get_complex
     module procedure get_reals, get_ints4, get_ints8, get_texts, get_complexes, get_series, get_cseries
-    module procedure get_quaternion, get_quaternions, get_qseries
+    module procedure get_quaternion, get_quaternions, get_qseries, get_vseries, get_cvseries, get_qvseries
   end interface
   interface signet_put
     module procedure put_real, put_real4, put_int4, put_int8, put_logical, put_text, put_complex
@@ -8911,6 +9330,12 @@ module signet
 
   interface signet_stream_write
     module procedure stream_write_real, stream_write_complex, stream_write_quaternion
+  end interface
+  interface signet_stream_next
+    module procedure stream_next_real, stream_next_complex, stream_next_quaternion
+  end interface
+  interface signet_stream_latest
+    module procedure stream_latest_real, stream_latest_complex, stream_latest_quaternion
   end interface
 
   interface
@@ -9338,6 +9763,70 @@ contains
       s%x(i) = num(t(2 + i)%s)
       j = 2 + n + 4 * (i - 1)
       s%values(i) = signet_quaternion(num(t(j + 1)%s), num(t(j + 2)%s), num(t(j + 3)%s), num(t(j + 4)%s))
+    end do
+  end subroutine
+
+  ! A series of vectors: xv, xvc, xvq (domain, n, m, x..., then n vectors of m values, w numbers each)
+  subroutine vseries_head(name, shape, want, w, t, n, m)
+    character(*), intent(in) :: name, shape, want
+    integer, intent(in) :: w
+    type(signet_text), allocatable, intent(out) :: t(:)
+    integer, intent(out) :: n, m
+    type(rec) :: r
+    r = find(name, shape, want)
+    t = tokens(r%data)
+    n = int(whole(t(2)%s))
+    m = int(whole(t(3)%s))
+    if (size(t) < 3 + n + n * m * w) call fail('input ' // name // ' is cut short')
+  end subroutine
+
+  subroutine get_vseries(name, s)
+    character(*), intent(in) :: name
+    type(signet_vseries), intent(out) :: s
+    type(signet_text), allocatable :: t(:)
+    integer :: i, k, n, m
+    call vseries_head(name, 'xv', 'a series of real vectors', 1, t, n, m)
+    s%domain = t(1)%s
+    allocate (s%x(n), s%values(m, n))
+    do i = 1, n
+      s%x(i) = num(t(3 + i)%s)
+      do k = 1, m
+        s%values(k, i) = num(t(3 + n + m * (i - 1) + k)%s)
+      end do
+    end do
+  end subroutine
+
+  subroutine get_cvseries(name, s)
+    character(*), intent(in) :: name
+    type(signet_cvseries), intent(out) :: s
+    type(signet_text), allocatable :: t(:)
+    integer :: i, k, n, m, j
+    call vseries_head(name, 'xvc', 'a series of complex vectors', 2, t, n, m)
+    s%domain = t(1)%s
+    allocate (s%x(n), s%values(m, n))
+    do i = 1, n
+      s%x(i) = num(t(3 + i)%s)
+      do k = 1, m
+        j = 3 + n + 2 * (m * (i - 1) + k - 1)
+        s%values(k, i) = cmplx(num(t(j + 1)%s), num(t(j + 2)%s), kind=8)
+      end do
+    end do
+  end subroutine
+
+  subroutine get_qvseries(name, s)
+    character(*), intent(in) :: name
+    type(signet_qvseries), intent(out) :: s
+    type(signet_text), allocatable :: t(:)
+    integer :: i, k, n, m, j
+    call vseries_head(name, 'xvq', 'a series of quaternion vectors', 4, t, n, m)
+    s%domain = t(1)%s
+    allocate (s%x(n), s%values(m, n))
+    do i = 1, n
+      s%x(i) = num(t(3 + i)%s)
+      do k = 1, m
+        j = 3 + n + 4 * (m * (i - 1) + k - 1)
+        s%values(k, i) = signet_quaternion(num(t(j + 1)%s), num(t(j + 2)%s), num(t(j + 3)%s), num(t(j + 4)%s))
+      end do
     end do
   end subroutine
 
@@ -9797,34 +10286,64 @@ contains
     end do
   end subroutine
 
-  subroutine read_stream(path, x, v, count, ended)
+  ! rank: 0 real, 1 complex, 2 quaternion; each sample comes back as a quaternion (a complex one as w + xi)
+  subroutine read_stream(path, rank, x, v, count, ended)
     character(*), intent(in) :: path
-    real(8), allocatable, intent(out) :: x(:), v(:)
+    integer, intent(in) :: rank
+    real(8), allocatable, intent(out) :: x(:)
+    type(signet_quaternion), allocatable, intent(out) :: v(:)
     integer(8), intent(out) :: count
     logical, intent(out) :: ended
     character(:), allocatable :: s
-    integer :: u, ios, vi, ci, ei, last
+    character(2), parameter :: parts(6) = ['re', 'im', 'w ', 'x ', 'y ', 'z ']
+    real(8), allocatable :: p(:)
+    integer :: u, ios, vi, ci, ei, last, has, k, first, np
     s = ''
     open (newunit=u, file=path, status='old', action='read', iostat=ios)
     if (ios == 0) then
       call read_line(u, s, ios)
       close (u)
     end if
+    allocate (v(0))
     vi = key_at(s, 'values')
+    has = 0
     if (vi > 0) then
-      if (s(vi:vi) == '{' .or. s(vi:min(vi + 1, len(s))) == '[[' .or. s(vi:min(vi + 1, len(s))) == '[{') &
-        call fail(path // ' holds complex, quaternion, vector or array samples: read it in Python or Julia')
+      if (s(vi:min(vi + 1, len(s))) == '[[' .or. s(vi:min(vi + 1, len(s))) == '[{') &
+        call fail(path // ' holds vector or array samples: read it in C++, Python or Julia')
+      if (s(vi:vi) == '{') has = merge(2, 1, key_at(s(vi:), 'w') > 0)
     end if
+    if (has == 2 .and. rank < 2) call fail(path // ' is a quaternion stream: read it into a type(signet_quaternion)')
+    if (has == 1 .and. rank < 1) call fail(path // ' is a complex stream: read it into a complex(8)')
     call numbers(s, key_at(s, 'x'), x)
-    call numbers(s, vi, v)
     count = size(x)
     ended = .false.
-    if (size(x) /= size(v)) then               ! caught between writes: try again
-      deallocate (x, v)
-      allocate (x(0), v(0))
-      count = 0
-      return
-    end if
+    deallocate (v)
+    allocate (v(size(x)))
+    first = merge(3, 1, has == 2)
+    np = merge(1, merge(2, 4, has == 1), has == 0)
+    do k = 1, np
+      if (has == 0) then
+        call numbers(s, vi, p)
+      else
+        call numbers(s(vi:), key_at(s(vi:), trim(parts(first + k - 1))), p)
+      end if
+      if (size(p) /= size(x)) then              ! caught between writes: try again
+        deallocate (x, v)
+        allocate (x(0), v(0))
+        count = 0
+        return
+      end if
+      select case (k)
+      case (1)
+        v%w = p
+      case (2)
+        v%x = p
+      case (3)
+        v%y = p
+      case (4)
+        v%z = p
+      end select
+    end do
     ci = key_at(s, 'count')
     if (ci > 0) then
       last = ci
@@ -9850,22 +10369,25 @@ contains
     s%seen = 0
   end subroutine
 
-  logical function signet_stream_next(s, t, v) result(got)
+  logical function stream_next(s, rank, t, q) result(got)
     type(signet_stream_in), intent(inout) :: s
-    real(8), intent(out) :: t, v
-    real(8), allocatable :: x(:), y(:)
+    integer, intent(in) :: rank
+    real(8), intent(out) :: t
+    type(signet_quaternion), intent(out) :: q
+    real(8), allocatable :: x(:)
+    type(signet_quaternion), allocatable :: y(:)
     integer(8) :: count, behind
     logical :: ended
     integer :: i, rc
     t = 0
-    v = 0
+    q = signet_quaternion()
     do
-      call read_stream(s%path, x, y, count, ended)
+      call read_stream(s%path, rank, x, y, count, ended)
       if (count > s%seen .and. size(x) > 0) then
         behind = min(count - s%seen, int(size(x), 8))
         i = size(x) - int(behind) + 1
         t = x(i)
-        v = y(i)
+        q = y(i)
         s%seen = count - behind + 1
         got = .true.
         return
@@ -9878,27 +10400,74 @@ contains
     end do
   end function
 
-  logical function signet_stream_latest(s, t, v) result(got)
+  logical function stream_latest(s, rank, t, q) result(got)
     type(signet_stream_in), intent(in) :: s
-    real(8), intent(out) :: t, v
-    real(8), allocatable :: x(:), y(:)
+    integer, intent(in) :: rank
+    real(8), intent(out) :: t
+    type(signet_quaternion), intent(out) :: q
+    real(8), allocatable :: x(:)
+    type(signet_quaternion), allocatable :: y(:)
     integer(8) :: count
     logical :: ended
     t = 0
-    v = 0
-    call read_stream(s%path, x, y, count, ended)
+    q = signet_quaternion()
+    call read_stream(s%path, rank, x, y, count, ended)
     got = size(x) > 0
     if (got) then
       t = x(size(x))
-      v = y(size(y))
+      q = y(size(y))
     end if
+  end function
+
+  logical function stream_next_real(s, t, v) result(got)
+    type(signet_stream_in), intent(inout) :: s
+    real(8), intent(out) :: t, v
+    type(signet_quaternion) :: q
+    got = stream_next(s, 0, t, q)
+    v = q%w
+  end function
+  logical function stream_next_complex(s, t, v) result(got)
+    type(signet_stream_in), intent(inout) :: s
+    real(8), intent(out) :: t
+    complex(8), intent(out) :: v
+    type(signet_quaternion) :: q
+    got = stream_next(s, 1, t, q)
+    v = cmplx(q%w, q%x, kind=8)
+  end function
+  logical function stream_next_quaternion(s, t, v) result(got)
+    type(signet_stream_in), intent(inout) :: s
+    real(8), intent(out) :: t
+    type(signet_quaternion), intent(out) :: v
+    got = stream_next(s, 2, t, v)
+  end function
+  logical function stream_latest_real(s, t, v) result(got)
+    type(signet_stream_in), intent(in) :: s
+    real(8), intent(out) :: t, v
+    type(signet_quaternion) :: q
+    got = stream_latest(s, 0, t, q)
+    v = q%w
+  end function
+  logical function stream_latest_complex(s, t, v) result(got)
+    type(signet_stream_in), intent(in) :: s
+    real(8), intent(out) :: t
+    complex(8), intent(out) :: v
+    type(signet_quaternion) :: q
+    got = stream_latest(s, 1, t, q)
+    v = cmplx(q%w, q%x, kind=8)
+  end function
+  logical function stream_latest_quaternion(s, t, v) result(got)
+    type(signet_stream_in), intent(in) :: s
+    real(8), intent(out) :: t
+    type(signet_quaternion), intent(out) :: v
+    got = stream_latest(s, 2, t, v)
   end function
 
   logical function signet_stream_ended(s)
     type(signet_stream_in), intent(in) :: s
-    real(8), allocatable :: x(:), y(:)
+    real(8), allocatable :: x(:)
+    type(signet_quaternion), allocatable :: y(:)
     integer(8) :: count
-    call read_stream(s%path, x, y, count, signet_stream_ended)
+    call read_stream(s%path, 2, x, y, count, signet_stream_ended)
   end function
 
 end module signet
@@ -10113,7 +10682,7 @@ signet_stream_follow() { # signet_stream_follow NAME: prints "t value" for each 
 _C_HELPER = r'''// signet.h:    SIGNALS FOR C MODULES (C11, standard library only)
 // AUTHOR:      DANIEL DESAI
 // UPDATED:     2026-12-23
-// VERSION:     0.8.0
+// VERSION:     0.8.1
 //
 // Built into signet.py: Signet and Starfire put this on the include path, so a module
 // just says #include <signet.h>. Inputs: signet_get_double("voltage").
@@ -10148,6 +10717,10 @@ typedef struct { const char *domain; size_t n; double *x; signet_complex *values
 typedef struct { double w, x, y, z; } signet_quaternion;
 typedef struct { size_t n; signet_quaternion *v; } signet_quaternions;
 typedef struct { const char *domain; size_t n; double *x; signet_quaternion *values; } signet_qseries;
+// A series of vectors, each m long: sample i's element k is values[i * m + k]
+typedef struct { const char *domain; size_t n, m; double *x; double *values; } signet_vseries;
+typedef struct { const char *domain; size_t n, m; double *x; signet_complex *values; } signet_cvseries;
+typedef struct { const char *domain; size_t n, m; double *x; signet_quaternion *values; } signet_qvseries;
 
 // Errors: one message, then exit code 2
 SIGNET_API void signet_fail(const char *fmt, ...) {
@@ -10411,6 +10984,51 @@ SIGNET_API signet_qseries signet_get_qseries(const char *name) {
         s.x[i] = signet__num(r->tok[2 + i]);
         s.values[i] = signet__quat(name, r, 2 + k + 4 * i);
     }
+    return s;
+}
+
+// A series of vectors: xv, xvc, xvq (domain, n, m, x..., then n vectors of m values); w numbers per value
+static inline size_t signet__vseries(const char *name, const signet__rec *r, const char *shape, const char *want, size_t w,
+                                     size_t *m, double **x) {
+    signet__need(name, r, shape, want);
+    size_t k = strtoul(signet__tok(name, r, 1), NULL, 10);
+    *m = strtoul(signet__tok(name, r, 2), NULL, 10);
+    signet__tok(name, r, 2 + k + k * *m * w);
+    *x = (double *)signet__alloc((k ? k : 1) * sizeof(double));
+    for (size_t i = 0; i < k; i++) (*x)[i] = signet__num(r->tok[3 + i]);
+    return k;
+}
+
+SIGNET_API signet_vseries signet_get_vseries(const char *name) {
+    const signet__rec *r = signet__get(name);
+    signet_vseries s = {0};
+    s.n = signet__vseries(name, r, "xv", "a series of real vectors", 1, &s.m, &s.x);
+    s.domain = signet__unescape(r->tok[0]);
+    s.values = (double *)signet__alloc((s.n * s.m + 1) * sizeof(double));
+    for (size_t i = 0; i < s.n * s.m; i++) s.values[i] = signet__num(r->tok[3 + s.n + i]);
+    return s;
+}
+
+SIGNET_API signet_cvseries signet_get_cvseries(const char *name) {
+    const signet__rec *r = signet__get(name);
+    signet_cvseries s = {0};
+    s.n = signet__vseries(name, r, "xvc", "a series of complex vectors", 2, &s.m, &s.x);
+    s.domain = signet__unescape(r->tok[0]);
+    s.values = (signet_complex *)signet__alloc((s.n * s.m + 1) * sizeof(signet_complex));
+    for (size_t i = 0; i < s.n * s.m; i++) {
+        s.values[i].re = signet__num(r->tok[3 + s.n + 2 * i]);
+        s.values[i].im = signet__num(r->tok[4 + s.n + 2 * i]);
+    }
+    return s;
+}
+
+SIGNET_API signet_qvseries signet_get_qvseries(const char *name) {
+    const signet__rec *r = signet__get(name);
+    signet_qvseries s = {0};
+    s.n = signet__vseries(name, r, "xvq", "a series of quaternion vectors", 4, &s.m, &s.x);
+    s.domain = signet__unescape(r->tok[0]);
+    s.values = (signet_quaternion *)signet__alloc((s.n * s.m + 1) * sizeof(signet_quaternion));
+    for (size_t i = 0; i < s.n * s.m; i++) s.values[i] = signet__quat(name, r, 3 + s.n + 4 * i);
     return s;
 }
 
@@ -10747,7 +11365,7 @@ SIGNET_API void signet_cstream_write(signet_stream *s, double t, signet_complex 
 SIGNET_API void signet_qstream_write(signet_stream *s, double t, signet_quaternion v) { signet__stream_write(s, t, v); }
 
 // A stream's .sig, read without a JSON library: the window's x and values, count and ended
-typedef struct { size_t n; double *x, *v; long long count; bool ended; } signet__sread;
+typedef struct { size_t n; double *x; signet_quaternion *v; long long count; bool ended; } signet__sread;
 
 static inline const char *signet__key(const char *s, const char *k) {
     char q[32];
@@ -10785,7 +11403,8 @@ static inline size_t signet__numbers(const char *i, double **out) {
     return n;
 }
 
-static inline signet__sread signet__read_stream(const char *path) {
+// kind: 0 real, 1 complex, 2 quaternion; a sample is kept as a quaternion (a complex one as w + xi)
+static inline signet__sread signet__read_stream(const char *path, int kind) {
     signet__sread r = {0};
     FILE *f = fopen(path, "rb");
     if (!f) return r;
@@ -10795,13 +11414,32 @@ static inline signet__sread signet__read_stream(const char *path) {
     fclose(f);
     if (!b.s) return r;
     const char *vi = signet__key(b.s, "values");
-    if (vi && (*vi == '{' || !strncmp(vi, "[[", 2) || !strncmp(vi, "[{", 2))) signet_fail("%s holds complex, quaternion, vector or array samples: read it in Python or Julia", path);
-    double *x, *v;
-    size_t nx = signet__numbers(signet__key(b.s, "x"), &x), nv = signet__numbers(vi, &v);
-    if (nx != nv) { free(x); free(v); free(b.s); return r; }      // caught between writes: try again
+    if (vi && (!strncmp(vi, "[[", 2) || !strncmp(vi, "[{", 2)))
+        signet_fail("%s holds vector or array samples: read it in C++, Python or Julia", path);
+    int has = vi && *vi == '{' ? (signet__key(vi, "w") ? 2 : 1) : 0;
+    if (has > kind)
+        signet_fail("%s is a %s stream: read it with signet_%sstream_next", path, has == 2 ? "quaternion" : "complex", has == 2 ? "q" : "c");
+    static const char *parts[2][4] = {{"re", "im", NULL, NULL}, {"w", "x", "y", "z"}};
+    double *x, *v[4] = {NULL, NULL, NULL, NULL};
+    size_t nx = signet__numbers(signet__key(b.s, "x"), &x), ok = 1;
+    for (int k = 0; k < (has ? (has == 2 ? 4 : 2) : 1); k++)
+        ok = ok && (has ? signet__numbers(signet__key(vi, parts[has - 1][k]), &v[k]) : signet__numbers(vi, &v[k])) == nx;
+    if (!ok) {                                                  // caught between writes: try again
+        free(x);
+        for (int k = 0; k < 4; k++) free(v[k]);
+        free(b.s);
+        return r;
+    }
     r.n = nx;
     r.x = x;
-    r.v = v;
+    r.v = (signet_quaternion *)signet__alloc((nx ? nx : 1) * sizeof(signet_quaternion));
+    for (size_t i = 0; i < nx; i++) {
+        double q[4] = {0, 0, 0, 0};
+        for (int k = 0; k < 4; k++) q[k] = v[k] ? v[k][i] : 0.0;
+        if (isnan(q[0]) && has < 2) q[1] = NAN;
+        r.v[i] = (signet_quaternion){q[0], q[1], q[2], q[3]};
+    }
+    for (int k = 0; k < 4; k++) free(v[k]);
     const char *c = signet__key(b.s, "count");
     r.count = c ? strtoll(c, NULL, 10) : (long long)nx;
     const char *e = signet__key(b.s, "ended");
@@ -10810,16 +11448,19 @@ static inline signet__sread signet__read_stream(const char *path) {
     return r;
 }
 
-// A real stream input: signet_stream_in *s = signet_get_stream("volts").
+// A stream input: signet_stream_in *s = signet_get_stream("volts").
 // while (signet_stream_next(s, &t, &v)) follows it sample by sample until its module ends;
 // signet_stream_latest(s, &t, &v) is the newest sample (false before the first);
-// signet_stream_ended(s) whether its module has ended.
+// signet_stream_ended(s) whether its module has ended. signet_cstream_next and signet_cstream_latest read a
+// complex stream (or a real one), signet_qstream_next and signet_qstream_latest a quaternion stream (or a real or
+// complex one).
 typedef struct {
     size_t npaths;
     char **paths;
     long long *seen;
     size_t qn, qhead;
-    double *qt, *qv;
+    double *qt;
+    signet_quaternion *qv;
 } signet_stream_in;
 
 SIGNET_API signet_stream_in *signet_get_stream(const char *name) {
@@ -10833,15 +11474,17 @@ SIGNET_API signet_stream_in *signet_get_stream(const char *name) {
     return s;
 }
 
+typedef struct { double t; signet_quaternion v; } signet__row;
+
 static inline int signet__by_t(const void *a, const void *b) {
-    double x = ((const double *)a)[0], y = ((const double *)b)[0];
+    double x = ((const signet__row *)a)->t, y = ((const signet__row *)b)->t;
     return (x > y) - (x < y);
 }
 
-SIGNET_API bool signet_stream_latest(const signet_stream_in *s, double *t, double *v) {
+static inline bool signet__stream_latest(const signet_stream_in *s, double *t, signet_quaternion *v, int kind) {
     bool any = false;
     for (size_t k = 0; k < s->npaths; k++) {
-        signet__sread r = signet__read_stream(s->paths[k]);
+        signet__sread r = signet__read_stream(s->paths[k], kind);
         for (size_t i = 0; i < r.n; i++)
             if (!any || r.x[i] >= *t) { *t = r.x[i]; *v = r.v[i]; any = true; }
         free(r.x);
@@ -10852,7 +11495,7 @@ SIGNET_API bool signet_stream_latest(const signet_stream_in *s, double *t, doubl
 
 SIGNET_API bool signet_stream_ended(const signet_stream_in *s) {
     for (size_t k = 0; k < s->npaths; k++) {
-        signet__sread r = signet__read_stream(s->paths[k]);
+        signet__sread r = signet__read_stream(s->paths[k], 2);
         free(r.x);
         free(r.v);
         if (!r.ended) return false;
@@ -10860,23 +11503,19 @@ SIGNET_API bool signet_stream_ended(const signet_stream_in *s) {
     return true;
 }
 
-SIGNET_API bool signet_stream_next(signet_stream_in *s, double *t, double *v) {
+static inline bool signet__stream_next(signet_stream_in *s, double *t, signet_quaternion *v, int kind) {
     while (s->qhead == s->qn) {
         bool done = true;
         size_t n = 0;
-        double *pairs = NULL;
+        signet__row *rows = NULL;
         for (size_t k = 0; k < s->npaths; k++) {
-            signet__sread r = signet__read_stream(s->paths[k]);
+            signet__sread r = signet__read_stream(s->paths[k], kind);
             long long fresh = r.count - s->seen[k];
             if (fresh > (long long)r.n) fresh = (long long)r.n;
             if (fresh > 0) {
-                pairs = (double *)realloc(pairs, (n + (size_t)fresh) * 2 * sizeof(double));
-                if (!pairs) signet_fail("out of memory");
-                for (size_t i = r.n - (size_t)fresh; i < r.n; i++) {
-                    pairs[2 * n] = r.x[i];
-                    pairs[2 * n + 1] = r.v[i];
-                    n++;
-                }
+                rows = (signet__row *)realloc(rows, (n + (size_t)fresh) * sizeof(signet__row));
+                if (!rows) signet_fail("out of memory");
+                for (size_t i = r.n - (size_t)fresh; i < r.n; i++) rows[n++] = (signet__row){r.x[i], r.v[i]};
             }
             if (r.count > s->seen[k]) s->seen[k] = r.count;
             done = done && r.ended;
@@ -10884,16 +11523,16 @@ SIGNET_API bool signet_stream_next(signet_stream_in *s, double *t, double *v) {
             free(r.v);
         }
         if (n) {
-            qsort(pairs, n, 2 * sizeof(double), signet__by_t);
+            qsort(rows, n, sizeof(signet__row), signet__by_t);
             free(s->qt);
             free(s->qv);
             s->qt = (double *)signet__alloc(n * sizeof(double));
-            s->qv = (double *)signet__alloc(n * sizeof(double));
-            for (size_t i = 0; i < n; i++) { s->qt[i] = pairs[2 * i]; s->qv[i] = pairs[2 * i + 1]; }
+            s->qv = (signet_quaternion *)signet__alloc(n * sizeof(signet_quaternion));
+            for (size_t i = 0; i < n; i++) { s->qt[i] = rows[i].t; s->qv[i] = rows[i].v; }
             s->qn = n;
             s->qhead = 0;
         }
-        free(pairs);
+        free(rows);
         if (!n) {
             if (done) return false;
             struct timespec ts = {0, 20000000};
@@ -10904,6 +11543,33 @@ SIGNET_API bool signet_stream_next(signet_stream_in *s, double *t, double *v) {
     *v = s->qv[s->qhead++];
     return true;
 }
+
+SIGNET_API bool signet_stream_latest(const signet_stream_in *s, double *t, double *v) {
+    signet_quaternion q;
+    bool got = signet__stream_latest(s, t, &q, 0);
+    if (got) *v = q.w;
+    return got;
+}
+SIGNET_API bool signet_cstream_latest(const signet_stream_in *s, double *t, signet_complex *v) {
+    signet_quaternion q;
+    bool got = signet__stream_latest(s, t, &q, 1);
+    if (got) *v = (signet_complex){q.w, q.x};
+    return got;
+}
+SIGNET_API bool signet_qstream_latest(const signet_stream_in *s, double *t, signet_quaternion *v) { return signet__stream_latest(s, t, v, 2); }
+SIGNET_API bool signet_stream_next(signet_stream_in *s, double *t, double *v) {
+    signet_quaternion q;
+    bool got = signet__stream_next(s, t, &q, 0);
+    if (got) *v = q.w;
+    return got;
+}
+SIGNET_API bool signet_cstream_next(signet_stream_in *s, double *t, signet_complex *v) {
+    signet_quaternion q;
+    bool got = signet__stream_next(s, t, &q, 1);
+    if (got) *v = (signet_complex){q.w, q.x};
+    return got;
+}
+SIGNET_API bool signet_qstream_next(signet_stream_in *s, double *t, signet_quaternion *v) { return signet__stream_next(s, t, v, 2); }
 
 #endif
 '''

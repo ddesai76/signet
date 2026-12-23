@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.9.12) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9.13) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
@@ -138,7 +138,7 @@ Appendix A of the book has the full quick reference: 120 reserved words, the ope
 
 ### What's new
 
-Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.12, the last release that changes the language before the stable releases, Signet 26 (26.0.1.9) and 27.1, freeze it.
+Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.13. 26.b.0.1.9.12 is the last release that changes the language before the stable releases, Signet 26 (26.0.1.9) and 27.1, freeze it; 26.b.0.1.9.13 only adds to the helpers.
 
 **Plots**
 
@@ -175,7 +175,18 @@ Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.
 | Shown by shape | `echo` shows a series of named arrays by its shape, not its cells: `series::time::tessar::float, 2 samples of 40x64x8x32 (distance, azimuth, altitude, doppler)` |
 | Ports | `in series::time::tessar::float::frames` checks the samples' kind; `series::time::tessar` takes either element type |
 | Helpers | Python: `signals.series([t1, t2], "time", x=[0.0, 0.5])` of `Tessar`s or of lists, and `stream.write(t, sample)` of any kind. Julia: the same, with `series` and `write(s, t, sample)`. C++: `signet::VectorSeries`, `ComplexVectorSeries`, `QuaternionVectorSeries`, `MatrixSeries`, `TensorSeries` and `TessarSeries` in and out, and `signet::QuaternionStream`, `VectorStream`, `TessarStream` and the rest. C, Rust, Fortran and Ada write quaternion streams: `signet_qstream_open`, `Stream::<Quaternion>`, `signet_stream_write` with a `signet_quaternion`, `Signet.Open_Quaternion` |
-| Limits | `plot` draws a series of numbers: for others, plot one sample, `plot(s[last])`. `warp`, `peak` and `support` take a series of numbers. Compiled modules read real streams only, as before, and other than C++ they read series of numbers only |
+| Limits | `plot` draws a series of numbers: for others, plot one sample, `plot(s[last])`. `warp`, `peak` and `support` take a series of numbers. C, Rust, Fortran and Ada read series of numbers and of vectors, and streams of numbers (from 26.b.0.1.9.13) |
+
+**Compiled modules read more** (26.b.0.1.9.13)
+
+| Feature | What it does |
+|---|---|
+| C++ stream inputs | `signet::ComplexStreamIn`, `QuaternionStreamIn`, `VectorStreamIn`, `ComplexVectorStreamIn`, `QuaternionVectorStreamIn`, `MatrixStreamIn`, `TensorStreamIn` and `TessarStreamIn` work as `StreamIn` does: `next(t, v)`, `latest(t, v)`, `window(x, v)`, `ended()`. `signet.hpp` reads them with a small JSON reader of its own, so C++ reads and writes every series and stream kind. A stream of another kind stops the module, naming both |
+| C | `signet_cstream_next` and `signet_cstream_latest` read a complex stream, `signet_qstream_next` and `signet_qstream_latest` a quaternion one. `signet_get_vseries`, `signet_get_cvseries` and `signet_get_qvseries` read a series of vectors: sample i's element k is `values[i * m + k]` |
+| Rust | `get_complex_stream` and `get_quaternion_stream`; `get_vec_series`, `get_vec_complex_series` and `get_vec_quaternion_series` give a `Series<Vec<…>>` |
+| Fortran | `signet_stream_next` and `signet_stream_latest` take a `complex(8)` or `type(signet_quaternion)` too. `signet_get` reads a `signet_vseries`, `signet_cvseries` or `signet_qvseries`: `values(:, i)` is sample i |
+| Ada | `Next` and `Latest` take a `Complex` or `Quaternion` too. `Get_Vector_Series`, `Get_Complex_Vector_Series` and `Get_Quaternion_Vector_Series`: `Values (I, K)` is sample I's element K |
+| Simpler streams | A real stream reads as complex or quaternion samples, and a complex one as quaternions |
 
 **Math**
 
@@ -468,7 +479,7 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--sources` | With `--sgx`, puts each module's source in the System file too |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
-| `--version` | Prints the version and its date: `signet 26.b.0.1.9.12 (2026-12-22)` |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.9.13 (2026-12-22)` |
 
 With no file, `signet` starts the REPL.
 
@@ -508,7 +519,7 @@ $ signet
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.12 (2026-12-22)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.13 (2026-12-22)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -519,7 +530,7 @@ signet> echo(v)
 line 3: v = [1, 2, 3]
 ```
 
-In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.12 (2026-12-22) on Linux x86_64, Python 3.12.3`.
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.13 (2026-12-22) on Linux x86_64, Python 3.12.3`.
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 

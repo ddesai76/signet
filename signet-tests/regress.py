@@ -1197,6 +1197,99 @@ if shutil.which('julia'):
 else:
     results.append(('0.1.9.12 Julia series and streams', None, 'julia not installed')); print('SKIP 0.1.9.12 Julia series and streams (julia not installed)')
 
+# ======== 26.b.0.1.9.13 additions: not in the book's first edition (compiled modules read more) ========
+KGEN13 = ('# signet: out series::time::vector::float::vs, out series::time::vector::complex::vc, out series::time::vector::quaternion::vq\n'
+          'from signet import signals, Quaternion\n'
+          'signals.vs = signals.series([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], "time", start=0.0, step=0.1)\n'
+          'signals.vc = signals.series([[1 + 2j, 3j], [4, 5 - 1j]], "time", x=[0.0, 1.0])\n'
+          'signals.vq = signals.series([[Quaternion(1, 0, 0, 0), Quaternion(0, 1, 0, 0)], [Quaternion(0, 0, 1, 0), Quaternion(0, 0, 0, 1)]], "time", x=[0.0, 1.0])\n')
+KST13 = ('# signet: out stream::time::complex::cs, out stream::time::quaternion::qs, out stream::time::float::fs, out stream::time::tessar::float::tst, '
+         'out stream::time::vector::float::vst, out stream::time::vector::complex::vcs, out stream::time::tessar::complex::tcs\n'
+         'from signet import signals, Quaternion\n'
+         f'def tess(k):\n    return signals.tessar([[[[float(k), None]]], [[[None, 2.0 * k]]]], {KAX}, {{"T1": [(0, 0, 0, 0)]}})\n'
+         'c, q, f, t, v, vc, tc = (signals.stream(n) for n in ("cs", "qs", "fs", "tst", "vst", "vcs", "tcs"))\n'
+         'for k in range(3):\n    c.write(k, complex(k, -k)); q.write(k, Quaternion(1, 0, 0, 0.5 * k)); f.write(k, 1.5 * k); t.write(k, tess(k + 1))\n'
+         f'    v.write(k, [k, 2 * k]); vc.write(k, [1j * k, 2]); tc.write(k, signals.tessar([[[[1j * k, None]]], [[[None, 2.0]]]], {KAX}))\n')
+PORTS13 = ('in series::time::vector::float::vs, in series::time::vector::complex::vc, in series::time::vector::quaternion::vq, '
+           'in stream::cs, in stream::qs, in stream::fs, out text::got')
+WIRE13 = ''.join(f'connect(gen.{p}!, m.{p})\n' for p in ('vs', 'vc', 'vq')) + ''.join(f'connect(gst.{p}!, m.{p})\n' for p in ('cs', 'qs', 'fs')) + 'run(m)\necho(m.got!)\n'
+F90FMT = '(I0,1X,I0,1X,F3.1,"|",F4.1,"|",F3.1,"|",I0,1X,F3.1,"|",F3.1,"|",F3.1,1X,F3.1)'
+READ13 = {
+    'c': ('gcc', f'// signet: {PORTS13}\n#include <signet.h>\n#include <stdio.h>\nint main(void) {{\n'
+                 '    signet_vseries vs = signet_get_vseries("vs");\n    signet_cvseries vc = signet_get_cvseries("vc");\n    signet_qvseries vq = signet_get_qvseries("vq");\n'
+                 '    signet_stream_in *cs = signet_get_stream("cs"), *qs = signet_get_stream("qs"), *fs = signet_get_stream("fs");\n'
+                 '    double t, f; signet_complex z; signet_quaternion q;\n    int n = 0; while (signet_cstream_next(cs, &t, &z)) n++;\n'
+                 '    signet_qstream_latest(qs, &t, &q); signet_cstream_latest(fs, &t, &z); signet_stream_latest(fs, &t, &f);\n    char b[200];\n'
+                 '    snprintf(b, sizeof b, "%zu %zu %g|%g|%g|%d %g|%g|%g %g", vs.n, vs.m, vs.values[2 * vs.m + 1], vc.values[vc.m + 1].im, vq.values[vq.m + 1].z, n, q.z, z.re, f, t);\n'
+                 '    signet_put_text("got", b, "");\n    return 0;\n}\n', '"3 2 6|-1|1|3 1|3|3 2"'),
+    'rs': ('rustc', f'// signet: {PORTS13}\nuse signet::*;\nfn main() {{\n    let vs = get_vec_series("vs");\n    let vc = get_vec_complex_series("vc");\n'
+                    '    let vq = get_vec_quaternion_series("vq");\n    let n = get_complex_stream("cs").count();\n    let q = get_quaternion_stream("qs").latest().unwrap().1;\n'
+                    '    let z = get_complex_stream("fs").latest().unwrap().1;\n    let f = get_stream("fs").latest().unwrap();\n'
+                    '    let got = format!("{} {} {}|{}|{}|{} {}|{}|{} {}", vs.values.len(), vs.values[0].len(), vs.values[2][1], vc.values[1][1].im, vq.values[1][1].z, n, q.z, z.re, f.1, f.0);\n'
+                    '    put("got", got.as_str(), "");\n}\n', '"3 2 6|-1|1|3 1|3|3 2"'),
+    'f90': ('gfortran', f'! signet: {PORTS13}\nprogram m\n  use signet\n  type(signet_vseries) :: vs\n  type(signet_cvseries) :: vc\n  type(signet_qvseries) :: vq\n'
+                        '  type(signet_stream_in) :: cs, qs, fs\n  real(8) :: t, f\n  complex(8) :: z\n  type(signet_quaternion) :: q\n  integer :: n\n  character(200) :: b\n'
+                        "  call signet_get('vs', vs)\n  call signet_get('vc', vc)\n  call signet_get('vq', vq)\n"
+                        "  call signet_get_stream('cs', cs)\n  call signet_get_stream('qs', qs)\n  call signet_get_stream('fs', fs)\n"
+                        '  n = 0\n  do while (signet_stream_next(cs, t, z))\n    n = n + 1\n  end do\n'
+                        '  if (.not. signet_stream_latest(qs, t, q)) stop 1\n  if (.not. signet_stream_latest(fs, t, z)) stop 1\n  if (.not. signet_stream_latest(fs, t, f)) stop 1\n'
+                        f"  write (b, '{F90FMT}') size(vs%values, 2), size(vs%values, 1), &\n"
+                        '    vs%values(2, 3), aimag(vc%values(2, 2)), vq%values(2, 2)%z, n, q%z, real(z), f, t\n'
+                        "  call signet_put('got', trim(b))\nend program\n", '"3 2 6.0|-1.0|1.0|3 1.0|3.0|3.0 2.0"'),
+    'adb': ('gnatmake', f'--  signet: {PORTS13}\nwith Signet; use Signet;\nwith Ada.Numerics.Long_Complex_Types; use Ada.Numerics.Long_Complex_Types;\nprocedure M is\n'
+                        '   VS : constant Vector_Series := Get_Vector_Series ("vs");\n   VC : constant Complex_Vector_Series := Get_Complex_Vector_Series ("vc");\n'
+                        '   VQ : constant Quaternion_Vector_Series := Get_Quaternion_Vector_Series ("vq");\n   CS : Stream_In := Get_Stream ("cs");\n'
+                        '   QS : constant Stream_In := Get_Stream ("qs");\n   FS : constant Stream_In := Get_Stream ("fs");\n   T, F : Long_Float;\n'
+                        '   Z : Signet.Complex;\n   Q : Quaternion;\n   N : Natural := 0;\n'
+                        "   function Img (X : Long_Float) return String is (Integer'Image (Integer (X * 10.0)));\nbegin\n"
+                        '   while Next (CS, T, Z) loop\n      N := N + 1;\n   end loop;\n'
+                        '   if not Latest (QS, T, Q) or else not Latest (FS, T, Z) or else not Latest (FS, T, F) then\n      raise Program_Error;\n   end if;\n'
+                        "   Put (\"got\", Natural'Image (VS.N) & Natural'Image (VS.M) & Img (VS.Values (3, 2)) & \"|\" & Img (Im (VC.Values (2, 2))) & \"|\"\n"
+                        "        & Img (VQ.Values (2, 2).Z) & \"|\" & Natural'Image (N) & Img (Q.Z) & \"|\" & Img (Re (Z)) & \"|\" & Img (F) & Img (T));\nend M;\n",
+            '" 3 2 60|-10| 10| 3 10| 30| 30 20"')}
+for ext, (tool, src, want) in READ13.items():
+    if not shutil.which(tool):
+        results.append((f'0.1.9.13 m.{ext} reads vector series and complex and quaternion streams', None, f'{tool} not installed'))
+        print(f'SKIP 0.1.9.13 m.{ext} reads vector series and complex and quaternion streams ({tool} not installed)')
+        continue
+    d5 = folder(extra=[('gen.py', KGEN13), ('gst.py', KST13), (f'm.{ext}', src), ('a.sg', 'run(gen)\nrun(gst)\n'), ('b.sg', WIRE13)])
+    sh(d5, 'python3 signet.py a.sg')
+    rc, o, e = sh(d5, 'python3 signet.py b.sg', timeout=600)
+    check(f'0.1.9.13 m.{ext} reads vector series and complex and quaternion streams', rc == 0 and f'm.got! = {want}' in o, o + e)
+KCPP13 = ('// signet: in stream::qs, in stream::tst, in stream::vst, in stream::cs, in stream::vcs, in stream::tcs, out text::got\n'
+          '#include <signet.hpp>\n#include <cstdio>\nint main() {\n'
+          '    auto qs = signet::in<signet::QuaternionStreamIn>("qs");\n    auto ts = signet::in<signet::TessarStreamIn>("tst");\n'
+          '    auto vs = signet::in<signet::VectorStreamIn>("vst");\n    auto cs = signet::in<signet::ComplexStreamIn>("cs");\n'
+          '    auto vc = signet::in<signet::ComplexVectorStreamIn>("vcs");\n    auto tc = signet::in<signet::TessarStreamIn>("tcs");\n'
+          '    double t; signet::Quaternion q; signet::Tessar g, h; std::vector<double> v; signet::Complex z; std::vector<signet::Complex> w;\n'
+          '    int n = 0; while (qs.next(t, q)) n++;\n    ts.latest(t, g); vs.latest(t, v); cs.latest(t, z); vc.latest(t, w); tc.latest(t, h);\n    char b[300];\n'
+          '    std::snprintf(b, sizeof b, "%d %g|%g %s %zu %g|%g %g|%g %g|%g %g|%d %g %g", n, q.z, t, g.regions().at(0).c_str(), g.cells.size(), g.at(1, 0, 0, 1),\n'
+          '                  v[0], v[1], z.real(), z.imag(), w[0].imag(), w[1].real(), h.is_complex(), h.cat(0, 0, 0, 0).imag(), g.support("distance")[1]);\n'
+          '    signet::out("got", std::string(b));\n}\n')
+KLIVE = ('# signet: out stream::time::tessar::float::f\nfrom signet import signals\nimport time\ns = signals.stream("f")\n'
+         f'for k in range(5):\n    s.write(0.1 * k, signals.tessar([[[[float(k), None]]], [[[None, 1.0]]]], {KAX}))\n    time.sleep(0.2)\n')
+KFOLLOW = ('// signet: in stream::time::tessar::float::f, out text::got\n#include <signet.hpp>\nint main() {\n'
+           '    auto f = signet::in<signet::TessarStreamIn>("f");\n    double t; signet::Tessar g; std::string s;\n'
+           '    while (f.next(t, g)) s += std::to_string((int)g.at(0, 0, 0, 0));\n    signet::out("got", s);\n}\n')
+KWRONG = ('// signet: in stream::f, out text::got\n#include <signet.hpp>\nint main() {\n    auto f = signet::in<signet::VectorStreamIn>("f");\n'
+          '    double t; std::vector<double> v;\n    f.latest(t, v);\n    signet::out("got", std::string("no"));\n}\n')
+if shutil.which('g++'):
+    d6 = folder(extra=[('gst.py', KST13), ('rd.cpp', KCPP13), ('live.py', KLIVE), ('follow.cpp', KFOLLOW), ('wrong.cpp', KWRONG),
+                       ('a.sg', 'run(gst)\n'),
+                       ('b.sg', ''.join(f'connect(gst.{p}!, rd.{p})\n' for p in ('qs', 'tst', 'vst', 'cs', 'vcs', 'tcs')) + 'run(rd)\necho(rd.got!)\n'),
+                       ('l.sg', 'run(live)\nconnect(live.f!, follow.f)\nrun(follow)\necho(follow.got!)\n'),
+                       ('w.sg', 'connect(live.f!, wrong.f)\nrun(wrong)\n')])
+    sh(d6, 'python3 signet.py a.sg')
+    rc, o, e = sh(d6, 'python3 signet.py b.sg', timeout=300)
+    check('0.1.9.13 C++ reads every stream kind: quaternion, complex, vectors, tessars real and complex', rc == 0
+          and 'rd.got! = "3 1|2 T1 4 6|2 4|2 -2|2 2|1 2 2"' in o, o + e)
+    rc, o, e = sh(d6, 'python3 signet.py l.sg', timeout=300)
+    check('0.1.9.13 C++ follows a tessar stream while it is written', rc == 0 and 'follow.got! = "01234"' in o, o + e)
+    rc, o, e = sh(d6, 'python3 signet.py w.sg', timeout=300)
+    check('0.1.9.13 C++ names a stream read as the wrong kind', rc != 0 and 'live.f.sig is stream::time::tessar::float, not a stream of vector::float' in o + e, o + e)
+else:
+    results.append(('0.1.9.13 C++ stream inputs', None, 'g++ not installed')); print('SKIP 0.1.9.13 C++ stream inputs (g++ not installed)')
+
 # ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')
 unbuilt = {'while', 'per', 'interchange', 'fixed', 'units', 'real'}  # reserved for a future version; real:: is gone

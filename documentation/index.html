@@ -15,7 +15,7 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.12</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.13</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
@@ -41,10 +41,10 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation · 26.b.0.1.9.12</p>
+<p>Documentation · 26.b.0.1.9.13</p>
 </header>
 
-<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.12) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
+<p><strong><span class="sn">Signet</span> 26</strong> (26.b.0.1.9.13) is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
 <p><span class="sn">Signet</span> was initially developed for <a href="../starfire">Starfire</a>, a graphical environment for test engineering and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.</p>
 <p>For further details, see <a href="https://ddesai76.github.io/signet/book/"><em>The <span class="sn">Signet</span> Programming Language</em></a> (Daniel Desai, 2026). </p>
 <h2 id="contents">Contents</h2>
@@ -171,7 +171,7 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
 <h3 id="whats-new">What's new</h3>
-<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.12, the last release that changes the language before the stable releases, <span class="sn">Signet</span> 26 (26.0.1.9) and 27.1, freeze it.</p>
+<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.13. 26.b.0.1.9.12 is the last release that changes the language before the stable releases, <span class="sn">Signet</span> 26 (26.0.1.9) and 27.1, freeze it; 26.b.0.1.9.13 only adds to the helpers.</p>
 <p><strong>Plots</strong></p>
 <table>
 <thead>
@@ -289,7 +289,42 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 </tr>
 <tr>
 <td>Limits</td>
-<td><code>plot</code> draws a series of numbers: for others, plot one sample, <code>plot(s[last])</code>. <code>warp</code>, <code>peak</code> and <code>support</code> take a series of numbers. Compiled modules read real streams only, as before, and other than C++ they read series of numbers only</td>
+<td><code>plot</code> draws a series of numbers: for others, plot one sample, <code>plot(s[last])</code>. <code>warp</code>, <code>peak</code> and <code>support</code> take a series of numbers. C, Rust, Fortran and Ada read series of numbers and of vectors, and streams of numbers (from 26.b.0.1.9.13)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Compiled modules read more</strong> (26.b.0.1.9.13)</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C++ stream inputs</td>
+<td><code>signet::ComplexStreamIn</code>, <code>QuaternionStreamIn</code>, <code>VectorStreamIn</code>, <code>ComplexVectorStreamIn</code>, <code>QuaternionVectorStreamIn</code>, <code>MatrixStreamIn</code>, <code>TensorStreamIn</code> and <code>TessarStreamIn</code> work as <code>StreamIn</code> does: <code>next(t, v)</code>, <code>latest(t, v)</code>, <code>window(x, v)</code>, <code>ended()</code>. <code>signet.hpp</code> reads them with a small JSON reader of its own, so C++ reads and writes every series and stream kind. A stream of another kind stops the module, naming both</td>
+</tr>
+<tr>
+<td>C</td>
+<td><code>signet_cstream_next</code> and <code>signet_cstream_latest</code> read a complex stream, <code>signet_qstream_next</code> and <code>signet_qstream_latest</code> a quaternion one. <code>signet_get_vseries</code>, <code>signet_get_cvseries</code> and <code>signet_get_qvseries</code> read a series of vectors: sample i's element k is <code>values[i * m + k]</code></td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>get_complex_stream</code> and <code>get_quaternion_stream</code>; <code>get_vec_series</code>, <code>get_vec_complex_series</code> and <code>get_vec_quaternion_series</code> give a <code>Series&lt;Vec&lt;…&gt;&gt;</code></td>
+</tr>
+<tr>
+<td>Fortran</td>
+<td><code>signet_stream_next</code> and <code>signet_stream_latest</code> take a <code>complex(8)</code> or <code>type(signet_quaternion)</code> too. <code>signet_get</code> reads a <code>signet_vseries</code>, <code>signet_cvseries</code> or <code>signet_qvseries</code>: <code>values(:, i)</code> is sample i</td>
+</tr>
+<tr>
+<td>Ada</td>
+<td><code>Next</code> and <code>Latest</code> take a <code>Complex</code> or <code>Quaternion</code> too. <code>Get_Vector_Series</code>, <code>Get_Complex_Vector_Series</code> and <code>Get_Quaternion_Vector_Series</code>: <code>Values (I, K)</code> is sample I's element K</td>
+</tr>
+<tr>
+<td>Simpler streams</td>
+<td>A real stream reads as complex or quaternion samples, and a complex one as quaternions</td>
 </tr>
 </tbody>
 </table>
@@ -866,7 +901,7 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.9.12 (2026-12-22)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.9.13 (2026-12-22)</code></td>
 </tr>
 </tbody>
 </table>
@@ -894,7 +929,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.12 (2026-12-22)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.13 (2026-12-22)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -904,7 +939,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.12 (2026-12-22) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.13 (2026-12-22) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="commands">Commands</h2>
 <h3 id="commands-statements">Statements</h3>
