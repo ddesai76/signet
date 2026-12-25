@@ -2,8 +2,8 @@
 
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-22
-# VERSION:        26.b.0.1.9.13
+# UPDATED:        2026-12-25
+# VERSION:        26.b.0.1.9.14
 #
 
 """
@@ -47,8 +47,8 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.9.13"
-UPDATED = "2026-12-22"
+VERSION = "26.b.0.1.9.14"
+UPDATED = "2026-12-25"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
 
@@ -66,7 +66,7 @@ _DOCS = "signet-lang.org/documentation"
 _PARAM_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
-_SIG_MAX = 50_000_000         # bytes, one .sig
+_SIG_MAX = 200_000_000        # bytes, one .sig
 _STEM = re.compile(r"[A-Za-z0-9_-]+\Z")
 _OUTNAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _KEYWORDS = {"let", "where", "connect", "if", "then", "else", "end", "and", "or", "not",
@@ -2050,7 +2050,7 @@ def read_sig(path: str):
     """A stamped .sig as a dict, or raises ValueError saying why not."""
     try:
         if os.path.getsize(path) > _SIG_MAX:
-            raise ValueError("is over 50 MB")
+            raise ValueError("is over 200 MB")
         with open(path, encoding="utf-8") as f:
             obj = json.load(f)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -5002,7 +5002,7 @@ def stamp(prefix: str, module: str, written, origin: str, inputs=None, module_fi
     for n in mine:
         try:
             if os.path.getsize(n) > _SIG_MAX:
-                raise ValueError("is over 50 MB")
+                raise ValueError("is over 200 MB")
             with open(n, encoding="utf-8") as f:
                 obj = json.load(f)       # Python's json reads a bare NaN
             if not isinstance(obj, dict) or "value" not in obj:
@@ -5463,8 +5463,8 @@ class _Grid:
             raise ValueError(f"bad lattice {lattice!r}: {{'type': 'D4', 'parity': 0 or 1}} or {{'type': 'Z4'}}")
         d4 = lat is not None and lat["type"] == "D4"
         cells = (math.prod(want) + 1) // 2 if d4 else math.prod(want)    # a D4 tessar counts its lattice cells
-        if cells > 4_000_000:
-            raise ValueError(f"a {word} holds at most 4,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
+        if cells > 16_000_000:
+            raise ValueError(f"a {word} holds at most 16,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
         if d4:
             occ = self._js["re"] if isinstance(self._js, dict) else self._js
             bad = next(([i, j, k, m] for i, p in enumerate(occ) for j, q in enumerate(p) for k, r in enumerate(q)
@@ -6128,7 +6128,7 @@ function grid(values::AbstractArray{<:Number,N}, spec; regions=(), lattice=nothi
                      (lat["type"] == "Z4" || get(lat, "parity", -1) in (0, 1))) || error("bad lattice $lattice")
     d4 = get(lat, "type", "") == "D4"
     cells = d4 ? (length(values) + 1) ÷ 2 : length(values)          # a D4 tessar counts its lattice cells
-    cells <= 4_000_000 || error("a $word holds at most 4,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
+    cells <= 16_000_000 || error("a $word holds at most 16,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
     if d4
         for I in CartesianIndices(values)
             c = values[I]
@@ -7076,8 +7076,8 @@ template <size_t N> std::string jgrid(const Grid<N>& t, const std::string& name)
     const std::string w = Grid<N>::word();
     if (t.names.size() != N || t.coords.size() != N || t.cells.size() != n || (t.is_complex() && t.imag.size() != n))
         throw std::invalid_argument("output " + name + ": a " + w + "'s cells must be shaped like its axes");
-    if ((d4 ? (n + 1) / 2 : n) > 4000000)
-        throw std::invalid_argument("output " + name + ": a " + w + " holds at most 4,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
+    if ((d4 ? (n + 1) / 2 : n) > 16000000)
+        throw std::invalid_argument("output " + name + ": a " + w + " holds at most 16,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
     for (size_t c = 0; d4 && c < n; c++) {
         size_t sum = 0, q = c;
         std::string at;
