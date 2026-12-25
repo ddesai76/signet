@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.9.13) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9.14) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
