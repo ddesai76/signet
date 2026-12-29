@@ -2,7 +2,7 @@
 
 # release.sh:     BUMP, CHECK, COMMIT, TAG AND PUSH A SIGNET RELEASE
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-23
+# UPDATED:        2026-12-29
 # VERSION:        26.b.0.1.9.12
 #
 # ./release.sh <version> ["commit message"], from main with the release's work in place (Linux: GNU sed). <version> is a beta,
@@ -41,7 +41,7 @@ sed -i -e "s/^version = \".*\"/version = \"$PYPI\"/" -e "s|\"Development Status 
 
 # The docs' current version; history ("What's new in ...", the old --version row) stays as it was
 sed -i -e "/release date too/!s/$O ([0-9-]*)/$V ($TODAY)/g" -e "s/class=\"ver\">$O</class=\"ver\">$V</" \
-       -e "s/Documentation · $O</Documentation · $V</" -e "s/($O) is a lightweight/($V) is a lightweight/" \
+       -e "s/Documentation \(·\||\) $O</Documentation \1 $V</" -e "s/($O) is a lightweight/($V) is a lightweight/" \
        README.md documentation/index.html
 sed -i "s/Signet $O |/Signet $V |/" documentation/home.html
 python3 tools/vscode.py tools/vscode-signet >/dev/null        # the VS Code extension carries the version
