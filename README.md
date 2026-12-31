@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.9.16) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9.17) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
@@ -138,13 +138,13 @@ Appendix A of the book has the full quick reference: 120 reserved words, the ope
 
 ### What's new
 
-Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.13. 26.b.0.1.9.12 is the last release that changes the language before the stable releases, Signet 26 (26.0.1.9) and 27.1, freeze it; 26.b.0.1.9.13 only adds to the helpers.
+Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.17. 26.b.0.1.9.12 was the last release to change the language; the releases since add to the helpers, add the Tetra plot theme (26.b.0.1.9.17), and fix errors. The stable release, Signet 27 (27.1), follows.
 
 **Plots**
 
 | Feature | What it does |
 |---|---|
-| `plot(s!)` | Draws one or two values, Signals or not, on a page: `plot(20:x!, 20:v!, [title='Shot', style='scatter', panel='R', label='Radar'])`. What it draws follows the type: a series against its domain, a complex vector as a path, a matrix as a heat map, a tensor or tessar as a cuboid of cells (a tessar's 4th axis as color), a quaternion series as its attitude, a 3-D path, a mesh (`style='mesh'`: rows of complex nodes shaded by a vector), text in the page's header. Options: `title`, `style` (`auto`, `3D`, `line`, `scatter`, `xy`, `heat`, `mesh`), `panel` (`L`, `R`), `theme` (`Dark`, `B/W`, `Retro`, `NVIS`), `label`, `units` |
+| `plot(s!)` | Draws one or two values, Signals or not, on a page: `plot(20:x!, 20:v!, [title='Shot', style='scatter', panel='R', label='Radar'])`. What it draws follows the type: a series against its domain, a complex vector as a path, a matrix as a heat map, a tensor or tessar as a cuboid of cells (a tessar's 4th axis as color), a quaternion series as its attitude, a 3-D path, a mesh (`style='mesh'`: rows of complex nodes shaded by a vector), text in the page's header. Options: `title`, `style` (`auto`, `3D`, `line`, `scatter`, `xy`, `heat`, `mesh`), `panel` (`L`, `R`), `theme` (`Dark`, `B/W`, `Retro`, `NVIS`, `Tetra`), `label`, `units` |
 | Pages | `plot()` lines with the same `title` make one page, of up to two panels; a line without a title is a page of its own |
 | From the command line | Each page is written as `<title>.plot.json`, and, when Python's `plotly` is installed, as `<title>.html`, which works offline. In Starfire, each page is a test point of its own, drawn in a PL- tab |
 | `logo()` | Writes the aeroshock grid, the heated shock layer on the book's cover, as `logo.svg`; `logo('mark.png', 1024)` writes a PNG that many pixels square |
@@ -480,7 +480,7 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--sources` | With `--sgx`, puts each module's source in the System file too |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
-| `--version` | Prints the version and its date: `signet 26.b.0.1.9.13 (2026-12-22)` |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.9.17 (2026-12-30)` |
 
 With no file, `signet` starts the REPL.
 
@@ -520,7 +520,7 @@ $ signet
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.13 (2026-12-22)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.17 (2026-12-30)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -531,7 +531,7 @@ signet> echo(v)
 line 3: v = [1, 2, 3]
 ```
 
-In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.13 (2026-12-22) on Linux x86_64, Python 3.12.3`.
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.17 (2026-12-30) on Linux x86_64, Python 3.12.3`.
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 

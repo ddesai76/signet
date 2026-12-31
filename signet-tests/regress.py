@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-23
-# VERSION:        0.1.9.12
+# UPDATED:        2026-12-30
+# VERSION:        26.b.0.1.9.17
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -1316,6 +1316,20 @@ if shutil.which('g++'):
           rc == 0 and 'rd.got! = "2.500000|3|hi|3|bus b has no field nope"' in o, o + e)
 else:
     results.append(('0.1.9.16 C++ bus', None, 'g++ not installed')); print('SKIP 0.1.9.16 C++ bus (g++ not installed)')
+
+# ======== 26.b.0.1.9.17: messages write Signals with !, an input named input reads clearly, the Tetra plot theme ========
+PROBE = '# signet: in float::input, out float::y\nimport signet\nsignet.out("y", signet.get("input") * 2)\n'
+d9 = folder(extra=[('probe.py', PROBE), ('a.sg', 'run(probe)\n'), ('b.sg', 'connect(probe.y, probe.input)\nrun(probe)\n'),
+                   ('c.sg', 'connect(probe.input, probe.input)\nrun(probe)\n'), ('t.sg', "plot(1.0, [theme='tetra'])\n")])
+for f, msg in (('a.sg', 'nothing is connected to probe.input, which probe needs'),
+               ('b.sg', "probe.y isn't a Signal; write probe.y! for probe's output"),
+               ('c.sg', "read probe's output as probe.<output>! (probe writes y)")):
+    rc, o, e = sh(d9, f'python3 signet.py {f}')
+    check(f'0.1.9.17 message: {msg}', rc != 0 and msg in o + e and '.sig' not in o + e, o + e)
+rc, o, e = sh(d9, f'"{sys.executable}" -c "import json, signet; print(json.dumps(signet.plots(open(\'t.sg\').read())))"')
+check("0.1.9.17 plot theme 'tetra' reads as Tetra", rc == 0 and json.loads(o)[0]['options'] == {'theme': 'Tetra'}, o + e)
+check('0.1.9.17 plot.js draws Tetra in its four colors', all(c in open(SIG, encoding='utf-8').read()
+      for c in ('Tetra:  {paper: "#060B16", ink: "#FFB000"', '"#20A1D8", "#02B7AA", "#FF00FF"')), 'no Tetra in THEMES')
 
 # ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')

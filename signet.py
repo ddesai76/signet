@@ -2,8 +2,8 @@
 
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-29
-# VERSION:        26.b.0.1.9.16
+# UPDATED:        2026-12-30
+# VERSION:        26.b.0.1.9.17
 #
 
 """
@@ -47,8 +47,8 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.9.16"
-UPDATED = "2026-12-29"
+VERSION = "26.b.0.1.9.17"
+UPDATED = "2026-12-30"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
 
@@ -77,7 +77,7 @@ _KEYWORDS = {"let", "where", "connect", "if", "then", "else", "end", "and", "or"
              "elseif", "while", "per", "last", "celerity", "sync", "status", "plot", "logo"}    # while and per are reserved for a future version
 _NEWLY_RESERVED = {"celerity", "sync", "status", "plot", "logo"}      # names until 26.b.0.1.9.7 (plot, logo: 26.b.0.1.9.9)
 _PLOT_OPTIONS = {"title": None, "style": ("auto", "3D", "line", "scatter", "xy", "heat", "mesh"), "panel": ("L", "R"),
-                 "theme": ("Dark", "B/W", "Retro", "NVIS"), "label": None, "units": None}
+                 "theme": ("Dark", "B/W", "Retro", "NVIS", "Tetra"), "label": None, "units": None}
 _MAX_NEST = 32                  # deepest vector of vectors that can be written
 _TYPE_WORDS = {"int", "float", "real", "num", "bool", "text", "complex", "vector", "series", "bus", "hex", "stream", "tuple",
                "range", "bits", "fixed", "quaternion", "units", "hypercomplex", "tessar", "matrix", "tensor"}      # fixed and units are reserved for a future version
@@ -13029,11 +13029,11 @@ def check_wiring(code, ports=lambda m: None, is_file=lambda t: False) -> list:
                 m, p = parts
                 d = decl(m) or {}
                 if p in d.get("out", {}):
-                    errors.append(f"line {line}: {text} isn't a Signal; did you mean {text}.sig?")
+                    errors.append(f"line {line}: {text} isn't a Signal; write {text}! for {m}'s output")
                 elif (m, p) in targets or p in d.get("in", {}):
-                    errors.append(f"line {line}: {text} is an input of {m}, not a Signal: read {m}'s output as {m}.<output>.sig{outs(m)}")
+                    errors.append(f"line {line}: {text} is an input of {m}, not a Signal: read {m}'s output as {m}.<output>!{outs(m)}")
                 else:
-                    errors.append(f"line {line}: {text} isn't a Signal: write {text}.sig for {m}'s output {p}")
+                    errors.append(f"line {line}: {text} isn't a Signal: write {text}! for {m}'s output {p}")
             return None
         if len(parts) != 2:
             return None
@@ -13141,7 +13141,7 @@ def contract_errors(module: str, ports, inputs=None, written=None) -> list:
             if n is not None and n > ports.get("window", n):
                 errs.append(f"{module}.{port} holds at most {ports['window']} samples, got {n}")
         if missing:
-            errs.append(f"{module} needs input{'s' * (len(missing) > 1)} {', '.join(missing)}: nothing is connected")
+            errs.append(f"nothing is connected to {', '.join(f'{module}.{p}' for p in missing)}, which {module} needs")
         if extra:
             errs.append(f"{module} has no input{'s' * (len(extra) > 1)} {', '.join(extra)}")
     if written is not None:
@@ -13344,6 +13344,7 @@ const THEMES = {
   "B/W":  {paper: "#ffffff", ink: "#000000"},
   Retro:  {paper: "#0B0A0C", ink: "#FFB300"},
   NVIS:   {paper: "#0B0A0C", ink: "#39FF14"},
+  Tetra:  {paper: "#060B16", ink: "#FFB000", text: "#D6E4F0", many: ["#FFB000", "#20A1D8", "#02B7AA", "#FF00FF"]},  // amber leads, magenta last
   Garnet: {paper: "#0B0C10", ink: "#D92B52"},
 };
 const VOXELS = 20000;                    // most cells a cuboid draws
