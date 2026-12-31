@@ -1,6 +1,6 @@
 # Signet
 
-**Signet 26** (26.b.0.1.9.17) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
+**Signet 26** (26.b.0.1.9.18) is a lightweight coordination language for building systems of programs written in any language. The programs, called ***modules***, pass results to one another as ***Signals***. Signet is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.
 
 Signet was initially developed for [Starfire](https://github.com/ddesai76/starfire), an engineering environment for test and model-based design, where each test point can run a module. It also runs on its own, as wiring code in any folder of modules, or a line at a time in a REPL.
 
@@ -138,7 +138,7 @@ Appendix A of the book has the full quick reference: 120 reserved words, the ope
 
 ### What's new
 
-Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.17. 26.b.0.1.9.12 was the last release to change the language; the releases since add to the helpers, add the Tetra plot theme (26.b.0.1.9.17), and fix errors. The stable release, Signet 27 (27.1), follows.
+Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.18. 26.b.0.1.9.12 was the last release to change the language; the releases since add to the helpers, add the Tetra plot theme (26.b.0.1.9.17), and fix errors. The stable release, Signet 27 (27.1), follows.
 
 **Plots**
 
@@ -251,7 +251,7 @@ Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.
 - `!=` says `not equal is /=`, and `else if` says `write elseif`.
 - New reserved words: `celerity`, `sync`, `status`, `plot` and `logo`; new type words: `tessar`, `matrix` and `tensor`. A module named `plot` stops with `plot is reserved: rename the module, such as chart`.
 - New built-ins, so none can be a variable name: `peak`, `support`, `signature`, `regions`, `region`, `series2tess`, `tess2series`, `series2mat`, `mat2series`, `series2tens`, `tens2series`, `exp`, `ln`, `log`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `atan2`, `floor`, `ceil`, `round`, `mod` and `proper`.
-- `status` can't be a port name.
+- `status` can't be a port name, nor (from 26.b.0.1.9.18) the helpers' own names: `write`, `series`, `stream`, `tessar`, `matrix`, `tensor` and `bridge`.
 
 ### Tessar
 
@@ -480,7 +480,7 @@ signet [file] [--param NAME=VALUE] [--check] [--lineage SIG]
 | `--sources` | With `--sgx`, puts each module's source in the System file too |
 | `--toolchains` | Lists the module languages this machine can run or build, with versions |
 | `-q`, `--quiet` | Starts the REPL without its banner |
-| `--version` | Prints the version and its date: `signet 26.b.0.1.9.17 (2026-12-30)` |
+| `--version` | Prints the version and its date: `signet 26.b.0.1.9.18 (2026-12-31)` |
 
 With no file, `signet` starts the REPL.
 
@@ -520,7 +520,7 @@ $ signet
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.17 (2026-12-30)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.18 (2026-12-31)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -531,7 +531,7 @@ signet> echo(v)
 line 3: v = [1, 2, 3]
 ```
 
-In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.17 (2026-12-30) on Linux x86_64, Python 3.12.3`.
+In a terminal narrower than 74 columns, it prints one line instead: `Signet 26.b.0.1.9.18 (2026-12-31) on Linux x86_64, Python 3.12.3`.
 
 Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. `:vars` lists the variables and functions, `:clear` forgets them, `:help` lists the commands, and `:quit` or Ctrl-D leaves. Piped in (`signet < steps.sg`), it prints no prompts and exits `1` if any entry failed.
 

@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-30
-# VERSION:        26.b.0.1.9.17
+# UPDATED:        2026-12-31
+# VERSION:        26.b.0.1.9.18
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -1330,6 +1330,65 @@ rc, o, e = sh(d9, f'"{sys.executable}" -c "import json, signet; print(json.dumps
 check("0.1.9.17 plot theme 'tetra' reads as Tetra", rc == 0 and json.loads(o)[0]['options'] == {'theme': 'Tetra'}, o + e)
 check('0.1.9.17 plot.js draws Tetra in its four colors', all(c in open(SIG, encoding='utf-8').read()
       for c in ('Tetra:  {paper: "#060B16", ink: "#FFB000"', '"#20A1D8", "#02B7AA", "#FF00FF"')), 'no Tetra in THEMES')
+
+# ======== 26.b.0.1.9.18: fixes from an independent review ========
+rc, o, e = run_sg("echo(1 ** 4096 befits 1, round(0.49999999999999994), round(-0.5), round(4503599627370497.0))\n")
+check('0.1.9.18 a power past 4095 is a float; round takes halves away from zero, exactly',
+      rc == 0 and o.strip().endswith('= false, 0, -1, 4503599627370497'), o + e)
+rc, o, e = run_sg("let quaternion::q = (1, 0, 0, 0)\nlet m = [1.0, 2.0; 3.0, 4.0]\nlet matrix::float::g = m\n"
+                  "echo(1.0 befits q, 2i befits q, q befits 1.0, g befits g)\n")
+check('0.1.9.18 befits: reals and complexes fit a quaternion; a matrix fits its own type', rc == 0 and o.strip().endswith('= true, true, false, true'), o + e)
+rc, o, e = run_sg("let k = 5\nfunction f(x)\n  for k = 1:3\n  next k\n  return x\nend function\necho(k)\n", '--check')
+check("0.1.9.18 a function's loop can't take a global's name, as at run time", rc != 0 and 'line 3: k is already declared' in o + e
+      and 'unknown name' not in o + e, o + e)
+GRIDIN = '# signet: in matrix::float::m, out float::y\nfrom signet import signals\nsignals.y = 1.0\n'
+BIG = '# signet: out matrix::float::m\nimport numpy as np\nfrom signet import signals\nsignals.m = signals.matrix(np.zeros((2001, 2000)), [("r", list(range(2001))), ("c", list(range(2000)))])\n'
+BR = '# signet: out float::bridge\nfrom signet import signals\n'
+d10 = folder(extra=[('gridin.py', GRIDIN), ('big.py', BIG), ('br.py', BR), ('a.sg', 'connect(3, gridin.m)\nrun(gridin)\n'),
+                    ('b.sg', 'connect([1.0, 2.0; 3.0, 4.0], gridin.m)\nrun(gridin)\n'), ('c.sg', 'run(big)\n'), ('d.sg', 'run(br)\n')])
+rc, o, e = sh(d10, 'python3 signet.py a.sg --check')
+check('0.1.9.18 --check stops an int wired to a matrix:: port', rc != 0 and 'line 1: gridin.m takes matrix::float, got int' in o + e, o + e)
+rc, o, e = sh(d10, 'python3 signet.py b.sg --check')
+check('0.1.9.18 --check passes a 2-D vector to a matrix:: port', rc == 0, o + e)
+rc, o, e = sh(d10, 'python3 signet.py d.sg --check')
+check("0.1.9.18 a helper's own name (bridge) can't be a port name", rc != 0 and 'bridge can\'t be a port name' in o + e, o + e)
+try:
+    import numpy  # noqa: F401
+    rc, o, e = sh(d10, 'python3 signet.py c.sg')
+    check('0.1.9.18 the Python helper refuses a grid past Signet\'s 4,000,000 cells', rc != 0 and 'at most 4,000,000 cells' in o + e, o + e)
+except ImportError:
+    results.append(('0.1.9.18 helper cell cap', None, 'numpy not installed')); print('SKIP 0.1.9.18 helper cell cap (numpy not installed)')
+rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; signet.run_module_code(\'echo(x, ~b)\', '
+                   f'{{\'x\': {{\'value\': None, \'type\': \'float\'}}, \'b\': {{\'value\': 5, \'type\': \'bits::4\'}}}}, \'m.\')"')
+check('0.1.9.18 run_module_code reads a float NaN and bits as a .sig does', rc == 0 and o.strip().endswith('x, ~b = null, bits::4::1010'), o + e)
+SRC = '# signet: out series::time::volts\nfrom signet import signals\nsignals.volts = signals.series([1.0, 2.0, 3.0], domain="time", start=0.0, step=0.001)\n'
+PASS = '# signet: in series::time::v, out series::time::trace\nfrom signet import signals\nsignals.trace = signals.v\n'
+BUSIN = '# signet: in bus::b, out series::time::trace\nfrom signet import signals\nsignals.trace = signals.b["log1.trace"]\n'
+W = 'celerity(1000)\ncelerity(log1, 10)\ncelerity(log2, {k})\nrun(sensor)\nconnect(sensor.volts!, log1.v)\nrun(log1)\nconnect(sensor.volts!, log2.v)\n' \
+    'run(log2)\nconnect(multiplex(log1.trace!, log2.trace!), add.b)\nrun(add)\necho(proper(add.trace!))\n'
+d11 = folder(extra=[('sensor.py', SRC), ('log1.py', PASS), ('log2.py', PASS), ('add.py', BUSIN), ('s.sg', W.format(k=10)), ('t.sg', W.format(k=20))])
+rc, o, e = sh(d11, 'python3 signet.py s.sg')
+check('0.1.9.18 proper: two Signals each stretched x100 into one input are x100, not x10000', rc == 0 and '"step": 0.001}' in o, o + e)
+rc, o, e = sh(d11, 'python3 signet.py t.sg')
+check('0.1.9.18 proper: an input whose Signals were stretched differently stops', rc != 0
+      and 'its input b combines Signals stretched by different amounts (x50, x100)' in o + e, o + e)
+MKC = '# signet: out tessar::complex::t\nimport numpy as np\nfrom signet import signals\nv = np.full((2, 2, 1, 1), np.nan, dtype=complex)\n' \
+      'v[0, 0, 0, 0] = 1\nv[1, 0, 0, 0] = 10j\nsignals.t = signals.tessar(v, [("d", [0.0, 1.0], "m"), ("a", [0.0, 1.0]), ("e", [0.0]), ("v", [0.0])])\n'
+PK = '// signet: in tessar::complex::t, out float::p\n#include <signet.hpp>\nint main() {\n    auto t = signet::in<signet::Tessar>("t");\n' \
+     '    signet::out("p", t.peak("d") + 10 * t.support("d")[1]);\n    return 0;\n}\n'
+if shutil.which('g++'):
+    try:
+        import numpy  # noqa: F401
+        d12 = folder(extra=[('mk.py', MKC), ('pk.cpp', PK), ('w.sg', "run(mk)\nconnect(mk.t!, pk.t)\nrun(pk)\necho(pk.p!, peak(mk.t!, 'd'))\n")])
+        rc, o, e = sh(d12, 'python3 signet.py w.sg', timeout=300)
+        check("0.1.9.18 C++ peak and support weigh a complex cell by its magnitude, as Signet does", rc == 0 and o.strip().endswith('= 16.0, 1.0'), o + e)
+    except ImportError:
+        results.append(('0.1.9.18 C++ complex peak', None, 'numpy not installed')); print('SKIP 0.1.9.18 C++ complex peak (numpy not installed)')
+else:
+    results.append(('0.1.9.18 C++ complex peak', None, 'g++ not installed')); print('SKIP 0.1.9.18 C++ complex peak (g++ not installed)')
+check('0.1.9.18 the plot page weighs a complex cell by its magnitude', 'Math.hypot(r, q === null ? 0 : q)' in open(SIG, encoding='utf-8').read(), '')
+check('0.1.9.18 the ALGOL 68 helper quotes what it hands the shell', "PROC signet shell quote" in open(SIG, encoding='utf-8').read()
+      and "system (\"rm -f '\" + tmp" not in open(SIG, encoding='utf-8').read(), '')
 
 # ======== Docs: the Commands section lists every word Signet builds (after 26.b.0.1.9.7) ========
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; print(\' \'.join(sorted(signet._KEYWORDS | signet._TYPE_WORDS | set(signet._BUILTINS))))"')

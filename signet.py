@@ -2,8 +2,8 @@
 
 # signet.py:      SIGNET PROGRAMMING LANGUAGE SPECIFICATION
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-30
-# VERSION:        26.b.0.1.9.17
+# UPDATED:        2026-12-31
+# VERSION:        26.b.0.1.9.18
 #
 
 """
@@ -47,8 +47,8 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-VERSION = "26.b.0.1.9.17"
-UPDATED = "2026-12-30"
+VERSION = "26.b.0.1.9.18"
+UPDATED = "2026-12-31"
 API = 2                       # the interface Starfire uses; raised when it changes
 AST = 1                       # the shape of parse_signals() nodes; raised when it changes
 
@@ -83,7 +83,7 @@ _TYPE_WORDS = {"int", "float", "real", "num", "bool", "text", "complex", "vector
                "range", "bits", "fixed", "quaternion", "units", "hypercomplex", "tessar", "matrix", "tensor"}      # fixed and units are reserved for a future version
 _RANK_WORD = {2: "matrix", 3: "tensor", 4: "tessar"}      # a named array, by its number of axes
 _WORD_RANK = {w: r for r, w in _RANK_WORD.items()}
-_RESERVED_PORTS = {"write", "series", "stream", "status"}    # point:status! is a test point's status
+_RESERVED_PORTS = {"write", "series", "stream", "status", "tessar", "matrix", "tensor", "bridge"}   # the helpers' own names; point:status!
 _AFFIX = {"sta": "ex", "lta": "ab", "lle": "ad"}      # Finnish case endings and the Latin prefixes they stand for
 _SIG_TOKEN = re.compile(r"""
    (?P<ws>\s+)
@@ -1222,14 +1222,19 @@ def parse_signals(code: str, inputs=(), known=None) -> list:
                 for e in (nd[3], nd[4], nd[5]):
                     if e is not None:
                         check(e, nd[1])
-                clash = nd[2] in (scope["locals"] if scope["locals"] is not None else names)
+                clash = nd[2] in names or (scope["locals"] is not None and nd[2] in scope["locals"])   # as at run time
                 if clash:
                     errors.append(f"line {nd[1]}: {nd[2]} is already declared")
+                missing = object()
+                shadowed = names.get(nd[2], missing)        # a global of the same name, inside a function
                 names[nd[2]] = "loop"
                 if scope["locals"] is not None:
                     scope["locals"].add(nd[2])
                 walk(nd[6])
-                names.pop(nd[2], None)
+                if shadowed is missing:
+                    names.pop(nd[2], None)
+                else:
+                    names[nd[2]] = shadowed
                 if scope["locals"] is not None:
                     scope["locals"].discard(nd[2])
             elif nd[0] in ("echo", "plot", "logo"):
@@ -2363,7 +2368,7 @@ def _maths_more(name, x, args, line) -> _SV:
         if name in ("floor", "ceil", "round"):
             if type(x) is int:
                 return _SV(x, "int")
-            r = math.floor(x) if name == "floor" else math.ceil(x) if name == "ceil" else math.copysign(math.floor(abs(x) + 0.5), x)
+            r = math.floor(x) if name == "floor" else math.ceil(x) if name == "ceil" else math.copysign(math.floor(abs(x)) + (abs(x) - math.floor(abs(x)) >= 0.5), x)
             return _SV(int(r), "int")
         if name == "atan2":
             return _fres(math.atan2(x, y))
@@ -2396,7 +2401,7 @@ def _maths_more(name, x, args, line) -> _SV:
 def _power(x, p) -> _SV:
     if type(x) is int and type(p) is int and p >= 0:
         r = x ** p if p < 4096 else float(x) ** p
-        return _SV(r, "int") if type(r) is float or abs(r) <= 2 ** 63 - 1 else _fres(float(r))
+        return _SV(r, "int") if type(r) is int and abs(r) <= 2 ** 63 - 1 else _fres(float(r))
     if isinstance(x, complex) or isinstance(p, complex) or (x < 0 and p != int(p)):
         if x == 0:
             if complex(p).real > 0:
@@ -2477,7 +2482,7 @@ def _range_arg(name: str, sv: _SV, line: int):
     return sv.value["lo"], sv.value["hi"]
 
 
-_RANK = {"hex": 0, "int": 1, "float": 2, "real": 2, "complex": 3, "num": 4}
+_RANK = {"hex": 0, "int": 1, "float": 2, "real": 2, "complex": 3, "num": 4, "quaternion": 5, "hypercomplex": 6}
 
 
 def _type_of(sv: _SV) -> str:
@@ -2493,7 +2498,7 @@ def _fits_in(a: str, b: str) -> bool:
         return _RANK[pa[0]] <= _RANK[pb[0]]
     if pa[0] == pb[0] == "bits" and len(pa) == len(pb) == 2:
         return int(pa[1]) <= int(pb[1])
-    if pa[0] == pb[0] and pa[0] in ("vector", "range", "stream"):
+    if pa[0] == pb[0] and pa[0] in ("vector", "range", "stream", "matrix", "tensor", "tessar"):
         return len(pb) == 1 or len(pa) > 1 and _fits_in("::".join(pa[1:]), "::".join(pb[1:]))
     if pa[0] == pb[0] == "series" and len(pa) >= 3 and len(pb) >= 3:
         return pa[1] == pb[1] and _fits_in("::".join(pa[2:]), "::".join(pb[2:]))
@@ -3043,12 +3048,16 @@ def _signal_warp(path: str, index: dict, depth: int = 0) -> float:
         k = e.get("warp", 1.0)
         if k is None:
             raise ValueError(f"its input {port} went through warp() with an axis function of its own")
+        each = set()
         for ref, h in (e.get("sources") or {}).items():
             if "$" in ref or not h or str(h).startswith("sha256:"):
                 continue                 # a parameter or file has no warp
             where = os.path.join(os.path.dirname(path), index.get(h, ref))
             if os.path.isfile(where):
-                k *= _signal_warp(where, index, depth + 1)
+                each.add(round(_signal_warp(where, index, depth + 1), 12))
+        if len(each) > 1:
+            raise ValueError(f"its input {port} combines Signals stretched by different amounts (" + ", ".join(f"x{w:g}" for w in sorted(each)) + ")")
+        k *= each.pop() if each else 1.0
         if k != 1.0:
             seen.add(round(k, 12))
     if len(seen) > 1:
@@ -4867,8 +4876,7 @@ def run_module_code(code: str, inputs: dict, head: str, echo=print) -> list:
         v = e["value"]
         if e.get("type") == "hex" and type(v) is int:
             v = Hex(v)
-        elif v is None and e.get("type") == "float":
-            v = math.nan
+        v = _bits_from(str(e.get("type") or ""), v)          # as source_value reads a .sig; a float NaN stays None
         ex.ctx["vars"][port] = (_SV(v, e.get("type") or infer_type(v), e.get("source", "")), [])
     done = {}
 
@@ -5465,8 +5473,8 @@ class _Grid:
             raise ValueError(f"bad lattice {lattice!r}: {{'type': 'D4', 'parity': 0 or 1}} or {{'type': 'Z4'}}")
         d4 = lat is not None and lat["type"] == "D4"
         cells = (math.prod(want) + 1) // 2 if d4 else math.prod(want)    # a D4 tessar counts its lattice cells
-        if cells > 16_000_000:
-            raise ValueError(f"a {word} holds at most 16,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
+        if cells > 4_000_000:
+            raise ValueError(f"a {word} holds at most 4,000,000 cells{' on its D4 lattice' if d4 else ''}, got {cells:,}")
         if d4:
             occ = self._js["re"] if isinstance(self._js, dict) else self._js
             bad = next(([i, j, k, m] for i, p in enumerate(occ) for j, q in enumerate(p) for k, r in enumerate(q)
@@ -5970,7 +5978,7 @@ class _Signals:
 
     def write(self, port, value, type=None):
         """Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given."""
-        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "matrix", "tensor", "bridge", "status"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "status", "tessar", "matrix", "tensor", "bridge"):
             raise ValueError(f"{port!r} can't be a port name")
         js = _out(value)
         if not type and isinstance(js, dict) and isinstance(js.get("values"), list) and js["values"] \
@@ -6041,7 +6049,7 @@ class _Signals:
         A sample is a number (float, complex, Quaternion), a vector of them, or a Matrix, Tensor or Tessar, the same
         kind and shape each time. It keeps the last `window` samples (1,024, or fewer for big samples); Signet
         stamps it when the module ends."""
-        if not _PORT.match(port) or port in ("write", "series", "stream", "tessar", "matrix", "tensor", "bridge", "status"):
+        if not _PORT.match(port) or port in ("write", "series", "stream", "status", "tessar", "matrix", "tensor", "bridge"):
             raise ValueError(f"{port!r} can't be a port name")
         if not isinstance(domain, str) or not _PORT.match(domain) or domain.lower() in _WORDS:
             raise ValueError(f"bad stream domain {domain!r}")
@@ -6130,7 +6138,7 @@ function grid(values::AbstractArray{<:Number,N}, spec; regions=(), lattice=nothi
                      (lat["type"] == "Z4" || get(lat, "parity", -1) in (0, 1))) || error("bad lattice $lattice")
     d4 = get(lat, "type", "") == "D4"
     cells = d4 ? (length(values) + 1) ÷ 2 : length(values)          # a D4 tessar counts its lattice cells
-    cells <= 16_000_000 || error("a $word holds at most 16,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
+    cells <= 4_000_000 || error("a $word holds at most 4,000,000 cells$(d4 ? " on its D4 lattice" : ""), got $cells")
     if d4
         for I in CartesianIndices(values)
             c = values[I]
@@ -6436,7 +6444,7 @@ end
 
 # Write output `port` as <prefix>-<module>.<port>.sig, checked against `type` if given.
 function Base.write(::Signals, port::AbstractString, v, type::AbstractString="")
-    (occursin(PORT, port) && !(port in ("write", "series", "matrix", "tensor", "tessar", "status"))) || error("$port can't be a port name")
+    (occursin(PORT, port) && !(port in ("write", "series", "stream", "status", "tessar", "matrix", "tensor", "bridge"))) || error("$port can't be a port name")
     js = jsonable(v)
     if !isempty(type)
         words = filter(!isempty, split(type, "::"))
@@ -6481,7 +6489,7 @@ mutable struct Stream
 end
 
 function stream(port::AbstractString; domain::AbstractString="time", window::Union{Integer,Nothing}=nothing)
-    (occursin(PORT, port) && !(port in ("write", "series", "stream", "matrix", "tensor", "tessar", "status"))) || error("$port can't be a port name")
+    (occursin(PORT, port) && !(port in ("write", "series", "stream", "status", "tessar", "matrix", "tensor", "bridge"))) || error("$port can't be a port name")
     occursin(PORT, domain) || error("bad stream domain $domain")
     window === nothing || window > 0 || error("a stream's window must be above 0")
     Stream(port, lowercase(domain), window === nothing ? 0 : Int(window), 0, "", nothing, Float64[], Any[])
@@ -6632,12 +6640,13 @@ template <size_t N> struct Grid {
     template <size_t... K> auto view_(std::index_sequence<K...>) const { return std::mdspan(cells.data(), coords[K].size()...); }
 #endif
     std::vector<std::string> regions() const { std::vector<std::string> r; for (const auto& g : regs) r.push_back(g.first); return r; }
+    bool filled(size_t c) const { return !std::isnan(cells[c]) || (!imag.empty() && !std::isnan(imag[c])); }
     // [lo, hi]: how far the occupied cells reach on an axis, to their edges; NaN, NaN if none is occupied
     std::array<double, 2> support(const std::string& a) const {
         const size_t k = axis(a), st = stride(k), n = coords[k].size();
         size_t lo = n, hi = 0;
         for (size_t c = 0; c < cells.size(); c++)
-            if (!std::isnan(cells[c])) { size_t j = c / st % n; lo = std::min(lo, j); hi = std::max(hi, j); }
+            if (filled(c)) { size_t j = c / st % n; lo = std::min(lo, j); hi = std::max(hi, j); }
         if (lo == n) return {NAN, NAN};
         const auto& x = coords[k];
         auto edge = [&](size_t j, int s) {      // midway to the neighbour; past the ends, as far
@@ -6653,7 +6662,7 @@ template <size_t N> struct Grid {
         const size_t k = axis(a), st = stride(k), n = coords[k].size();
         std::vector<double> best(n, -1);
         for (size_t c = 0; c < cells.size(); c++)
-            if (!std::isnan(cells[c])) best[c / st % n] = std::max(best[c / st % n], std::fabs(cells[c]));
+            if (filled(c)) best[c / st % n] = std::max(best[c / st % n], imag.empty() ? std::fabs(cells[c]) : std::hypot(cells[c], imag[c]));
         size_t j = std::max_element(best.begin(), best.end()) - best.begin();
         return best[j] < 0 ? NAN : coords[k][j];
     }
@@ -7101,8 +7110,8 @@ template <size_t N> std::string jgrid(const Grid<N>& t, const std::string& name)
     const std::string w = Grid<N>::word();
     if (t.names.size() != N || t.coords.size() != N || t.cells.size() != n || (t.is_complex() && t.imag.size() != n))
         throw std::invalid_argument("output " + name + ": a " + w + "'s cells must be shaped like its axes");
-    if ((d4 ? (n + 1) / 2 : n) > 16000000)
-        throw std::invalid_argument("output " + name + ": a " + w + " holds at most 16,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
+    if ((d4 ? (n + 1) / 2 : n) > 4000000)
+        throw std::invalid_argument("output " + name + ": a " + w + " holds at most 4,000,000 cells" + (d4 ? " on its D4 lattice" : ""));
     for (size_t c = 0; d4 && c < n; c++) {
         size_t sum = 0, q = c;
         std::string at;
@@ -7292,6 +7301,7 @@ inline std::vector<double> numbers(const std::string& s, size_t i) {
     std::vector<double> out;
     if (i == std::string::npos || s[i] != '[') return out;
     size_t end = s.find(']', i);
+    if (end == std::string::npos) return out;
     std::string body = s.substr(i + 1, end - i - 1);
     std::stringstream ss(body);
     for (std::string t; std::getline(ss, t, ',');) {
@@ -7494,7 +7504,8 @@ template <class V> Rows<V> read_rows(const std::string& path) {
         try { size_t i = 0; j = parse_json(ss.str(), i); } catch (const std::exception&) { return r; }
         const std::string type = j["type"].str, want = kind_word<V>();
         if (type == "stream") return r;          // no samples yet
-        const std::string kind = type.substr(std::min(type.size(), type.find("::", 8) + 2));
+        const size_t at = type.find("::", 8);
+        const std::string kind = at == std::string::npos ? "" : type.substr(at + 2);
         if (kind.compare(0, want.size(), want) != 0)
             throw std::runtime_error(path + " is " + type + ", not a stream of " + want);
         const Json& val = j["value"];
@@ -9083,6 +9094,9 @@ package body Signet is
          return (1 .. 0 => 0.0);
       end if;
       Stop := Ada.Strings.Fixed.Index (S, "]", I);
+      if Stop = 0 then
+         return (1 .. 0 => 0.0);
+      end if;
       declare
          List : constant String := S (I + 1 .. Stop - 1);
       begin
@@ -10287,6 +10301,7 @@ contains
     allocate (out(0))
     if (at == 0 .or. at > len(s)) return
     if (s(at:at) /= '[') return
+    if (index(s(at:), ']') == 0) return
     stop = at + index(s(at:), ']') - 1
     if (len_trim(adjustl(s(at + 1:stop - 1))) == 0) return
     n = 1
@@ -10540,7 +10555,7 @@ signet_get() {           # signet_get NAME: one value per line
 
 _signet_path() {         # <prefix>-<module>.<port>.sig, or <module>.<port>.sig without a prefix
   [ -n "${SIGNET_MODULE:-}" ] || { echo "signet: SIGNET_MODULE is not set (run from Signet or Starfire)" >&2; return 2; }
-  case "$1" in ''|[0-9]*|*[!A-Za-z0-9_]*|write|series|stream) echo "signet: '$1' can't be a port name" >&2; return 2 ;; esac
+  case "$1" in ''|[0-9]*|*[!A-Za-z0-9_]*|write|series|stream|status|tessar|matrix|tensor|bridge) echo "signet: '$1' can't be a port name" >&2; return 2 ;; esac
   if [ -n "${SIGNET_PREFIX:-}" ]; then echo "${SIGNET_PREFIX}-${SIGNET_MODULE}.$1.sig"; else echo "${SIGNET_MODULE}.$1.sig"; fi
 }
 
@@ -11960,18 +11975,26 @@ PROC signet json quats = ([] SIGNETQUAT v) STRING:
       + ",""z"":" + signet json reals (qz) + "}"
    END;
 
+# A word for the shell: in single quotes, each ' written as '\'' #
+PROC signet shell quote = (STRING s) STRING:
+   BEGIN
+      STRING r := "'";
+      FOR i TO UPB s DO IF s[i] = "'" THEN r +:= "'\''" ELSE r +:= s[i] FI OD;
+      r + "'"
+   END;
+
 # <prefix>-<module>.<name>.sig, written whole and then renamed: a reader never sees half a file #
 PROC signet emit = (STRING name, value, type) VOID:
    BEGIN
       STRING prefix = signet env ("PREFIX"), module = signet env ("MODULE");
       IF module = "" THEN signet fail ("SIGNET_MODULE is not set (run from Signet or Starfire)") FI;
       STRING path = (prefix = "" | "" | prefix + "-") + module + "." + name + ".sig", tmp = path + ".tmp";
-      VOID (system ("rm -f '" + tmp + "'"));
+      VOID (system ("rm -f " + signet shell quote (tmp)));
       FILE f;
       IF establish (f, tmp, stand out channel) /= 0 THEN signet fail ("can't write " + tmp) FI;
       put (f, ("{""value"":" + value + ",""type"":" + signet json text (type) + "}", newline));
       close (f);
-      IF system ("mv -f '" + tmp + "' '" + path + "'") /= 0 THEN signet fail ("can't rename " + tmp) FI
+      IF system ("mv -f " + signet shell quote (tmp) + " " + signet shell quote (path)) /= 0 THEN signet fail ("can't rename " + tmp) FI
    END;
 
 PROC signet type = (STRING type, dflt) STRING: (type = "" | dflt | type);
@@ -12969,6 +12992,8 @@ def _fits(src, dst) -> bool:
         return True
     if src[0] == dst[0] == "vector":
         return _fits(src[1:], dst[1:])
+    if dst[0] in _WORD_RANK:                     # matrix, tensor, tessar: one of its kind, or a vector (its rank checked at run time)
+        return src[0] in (dst[0], "vector")
     if dst[0] in _FITS and len(src) == 1 and (src[0] in _TYPE_WORDS or src[0] == "vector"):
         return src[0] in _FITS[dst[0]]
     if dst[0] in _TYPE_WORDS or src[0] in _TYPE_WORDS:
@@ -13384,7 +13409,9 @@ function seriesXY(v) {
 }
 // A grid's occupied cells, [[i, j, k, value]], the 4th axis of a tessar collapsed to its weighted mean coordinate.
 function cells(v, rank) {
-  const out = [], vals = v.values.re || v.values, ax = v.axes;
+  const out = [], re = v.values.re || v.values, im = v.values.im, ax = v.axes;
+  const mag = (r, q) => r === null ? null : q === undefined ? r : Math.hypot(r, q === null ? 0 : q);   // a complex cell's magnitude
+  const vals = im ? re.map((a, i) => a.map((b, j) => b.map((c, k) => rank === 3 ? mag(c, im[i][j][k]) : c.map((e, l) => mag(e, im[i][j][k][l]))))) : re;
   for (let i = 0; i < vals.length; i++) for (let j = 0; j < vals[i].length; j++) for (let k = 0; k < vals[i][j].length; k++) {
     const c = vals[i][j][k];
     if (rank === 3) { if (c !== null) out.push([i, j, k, c]); continue; }

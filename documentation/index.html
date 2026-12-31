@@ -15,7 +15,7 @@
 <body>
 <div class="wrap">
 <nav>
-<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.17</span>
+<a class="mark" href="#"><span class="sn">Signet</span></a><span class="ver">26.b.0.1.9.18</span>
 <ul>
 <li class="l2"><a href="#contents">Contents</a></li>
 <li class="l2"><a href="#install">Install</a></li>
@@ -41,7 +41,7 @@
 <main>
 <header>
 <h1><span class="sn">Signet</span></h1>
-<p>Documentation | 26.b.0.1.9.17</p>
+<p>Documentation | 26.b.0.1.9.18</p>
 </header>
 
 <p><strong><span class="sn">Signet</span> 26</strong> is a lightweight coordination language for building systems of programs written in any language. The programs, called <strong><em>modules</em></strong>, pass results to one another as <strong><em>Signals</em></strong>. <span class="sn">Signet</span> is the wiring between them, a typed directed multigraph where modules are nodes and Signals are arrows.</p>
@@ -171,7 +171,7 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <p><strong>Waiting:</strong> <code>when c within s by s … end when</code> waits for a condition, with deadlines. Streams (timestamped samples that arrive while their source is running) are read with <code>sample(s)</code>, <code>$sample(s)</code>, <code>@sample(s)</code> and <code>freeze(s)</code>; <code>melt(series)</code> writes a series as an ended stream.</p>
 <p>Appendix A of the book has the full quick reference: 120 reserved words, the operators in order of precedence, and the built-in functions. Additions since publication follow.</p>
 <h3 id="whats-new">What's new</h3>
-<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.17. 26.b.0.1.9.12 was the last release to change the language; the releases since add to the helpers, add the Tetra plot theme (26.b.0.1.9.17), and fix errors. The stable release, <span class="sn">Signet</span> 27 (27.1), follows.</p>
+<p>Everything since the book's first edition (26.b.0.1.7), from 26.b.0.1.9 to 26.b.0.1.9.18. 26.b.0.1.9.12 was the last release to change the language; the releases since add to the helpers, add the Tetra plot theme (26.b.0.1.9.17), and fix errors. The stable release, <span class="sn">Signet</span> 27 (27.1), follows.</p>
 <p><strong>Plots</strong></p>
 <table>
 <thead>
@@ -511,7 +511,7 @@ plot(chart.figure!, [title='Chart'])  # Draw a Signal in the browser
 <li><code>!=</code> says <code>not equal is /=</code>, and <code>else if</code> says <code>write elseif</code>.</li>
 <li>New reserved words: <code>celerity</code>, <code>sync</code>, <code>status</code>, <code>plot</code> and <code>logo</code>; new type words: <code>tessar</code>, <code>matrix</code> and <code>tensor</code>. A module named <code>plot</code> stops with <code>plot is reserved: rename the module, such as chart</code>.</li>
 <li>New built-ins, so none can be a variable name: <code>peak</code>, <code>support</code>, <code>signature</code>, <code>regions</code>, <code>region</code>, <code>series2tess</code>, <code>tess2series</code>, <code>series2mat</code>, <code>mat2series</code>, <code>series2tens</code>, <code>tens2series</code>, <code>exp</code>, <code>ln</code>, <code>log</code>, <code>sinh</code>, <code>cosh</code>, <code>tanh</code>, <code>asinh</code>, <code>acosh</code>, <code>atanh</code>, <code>atan2</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>mod</code> and <code>proper</code>.</li>
-<li><code>status</code> can't be a port name.</li>
+<li><code>status</code> can't be a port name, nor (from 26.b.0.1.9.18) the helpers' own names: <code>write</code>, <code>series</code>, <code>stream</code>, <code>tessar</code>, <code>matrix</code>, <code>tensor</code> and <code>bridge</code>.</li>
 </ul>
 <h3 id="tessar">Tessar (26.b.0.1.9.4; regions 26.b.0.1.9.5; lattice 26.b.0.1.9.6)</h3>
 <p>A tessar is a dense 4-D array with a name and coordinates on each axis: in effect a 4-D vector with labelled axes. Its four axes are its components, and the first is its domain. A radar perception stack might pass its targets as one, with the axes distance (m), azimuth (deg), altitude (deg) and doppler (m/s). Empty cells are <code>null</code>.</p>
@@ -905,7 +905,7 @@ v.write(t, x)
 </tr>
 <tr>
 <td><code>--version</code></td>
-<td>Prints the version and its date: <code>signet 26.b.0.1.9.17 (2026-12-30)</code></td>
+<td>Prints the version and its date: <code>signet 26.b.0.1.9.18 (2026-12-31)</code></td>
 </tr>
 </tbody>
 </table>
@@ -933,7 +933,7 @@ performance_test.report! = true  bool  made by chamber:performance_test.report a
    _____ _                  __      signet-lang.org/documentation
   / ___/(_)___ _____  ___  / /_     Type :help for help, Ctrl-D to leave.
   \__ \/ / __ `/ __ \/ _ \/ __/
- ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.17 (2026-12-30)
+ ___/ / / /_/ / / / /  __/ /_       Version 26.b.0.1.9.18 (2026-12-31)
 /____/_/\__, /_/ /_/\___/\__/       Linux x86_64, Python 3.12.3
        /____/
 
@@ -943,7 +943,7 @@ signet&gt; sum(v) * 2
 signet&gt; echo(v)
 line 3: v = [1, 2, 3]
 </code></pre>
-<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.17 (2026-12-30) on Linux x86_64, Python 3.12.3</code>.</p>
+<p>In a terminal narrower than 74 columns, it prints one line instead: <code>Signet 26.b.0.1.9.18 (2026-12-31) on Linux x86_64, Python 3.12.3</code>.</p>
 <p>Names, functions and connections carry from one entry to the next. A block runs once it is closed; a blank line inside one shows what it still lacks. Ctrl-C stops a run. <code>:vars</code> lists the variables and functions, <code>:clear</code> forgets them, <code>:help</code> lists the commands, and <code>:quit</code> or Ctrl-D leaves. Piped in (<code>signet &lt; steps.sg</code>), it prints no prompts and exits <code>1</code> if any entry failed.</p>
 <h2 id="commands">Commands</h2>
 <h3 id="commands-statements">Statements</h3>
