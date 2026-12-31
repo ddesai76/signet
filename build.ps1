@@ -1,7 +1,7 @@
-# build.ps1:      BUILD A SIGNET 26 BINARY WITH NUITKA (WINDOWS, --standalone, or -OneFile), AND ITS INSTALLER
+# build.ps1:      BUILD A SIGNET 27 BINARY WITH NUITKA (WINDOWS, --standalone, or -OneFile), AND ITS INSTALLER
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-23
-# VERSION:        26.b.0.1.9.12
+# UPDATED:        2026-12-31
+# VERSION:        27.1.0.0
 #
 # Needs Python 3 and nuitka (python -m pip install nuitka); Nuitka downloads MinGW64 if no C compiler is found.
 # Output: dist\signet-<version>-windows-<arch>.zip, holding signet\signet.exe and its libraries
