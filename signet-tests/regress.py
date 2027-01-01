@@ -2,8 +2,8 @@
 
 # regress.py:     SIGNET REGRESSION: THE BOOK'S EXAMPLES, END TO END
 # AUTHOR:         DANIEL DESAI
-# UPDATED:        2026-12-31
-# VERSION:        26.b.0.1.9.18
+# UPDATED:        2027-01-01
+# VERSION:        27.1.0.1
 #
 # Runs the book's examples against a signet.py (and the tools beside it); blocks.json holds the book's code boxes.
 # python3 regress.py <repo dir> [<signet binary>]   (binary given: every run uses it instead of signet.py)
@@ -1343,9 +1343,12 @@ check("0.1.9.18 a function's loop can't take a global's name, as at run time", r
       and 'unknown name' not in o + e, o + e)
 GRIDIN = '# signet: in matrix::float::m, out float::y\nfrom signet import signals\nsignals.y = 1.0\n'
 BIG = '# signet: out matrix::float::m\nimport numpy as np\nfrom signet import signals\nsignals.m = signals.matrix(np.zeros((2001, 2000)), [("r", list(range(2001))), ("c", list(range(2000)))])\n'
+HUGE = ('# signet: out matrix::float::m\nfrom signet import signals\nrow = [0.0] * 4000\n'      # rows shared: 16,004,000 cells, little memory
+        'signals.m = signals.matrix([row] * 4001, [("r", list(range(4001))), ("c", list(range(4000)))])\n')
 BR = '# signet: out float::bridge\nfrom signet import signals\n'
-d10 = folder(extra=[('gridin.py', GRIDIN), ('big.py', BIG), ('br.py', BR), ('a.sg', 'connect(3, gridin.m)\nrun(gridin)\n'),
-                    ('b.sg', 'connect([1.0, 2.0; 3.0, 4.0], gridin.m)\nrun(gridin)\n'), ('c.sg', 'run(big)\n'), ('d.sg', 'run(br)\n')])
+d10 = folder(extra=[('gridin.py', GRIDIN), ('big.py', BIG), ('huge.py', HUGE), ('br.py', BR), ('a.sg', 'connect(3, gridin.m)\nrun(gridin)\n'),
+                    ('b.sg', 'connect([1.0, 2.0; 3.0, 4.0], gridin.m)\nrun(gridin)\n'), ('c.sg', 'run(big)\n'), ('d.sg', 'run(br)\n'),
+                    ('e.sg', 'run(huge)\n')])
 rc, o, e = sh(d10, 'python3 signet.py a.sg --check')
 check('0.1.9.18 --check stops an int wired to a matrix:: port', rc != 0 and 'line 1: gridin.m takes matrix::float, got int' in o + e, o + e)
 rc, o, e = sh(d10, 'python3 signet.py b.sg --check')
@@ -1355,9 +1358,11 @@ check("0.1.9.18 a helper's own name (bridge) can't be a port name", rc != 0 and 
 try:
     import numpy  # noqa: F401
     rc, o, e = sh(d10, 'python3 signet.py c.sg')
-    check('0.1.9.18 the Python helper refuses a grid past Signet\'s 4,000,000 cells', rc != 0 and 'at most 4,000,000 cells' in o + e, o + e)
+    check('27.1.0.1 the Python helper writes a grid past the old 4,000,000 cells', rc == 0, o + e)
 except ImportError:
     results.append(('0.1.9.18 helper cell cap', None, 'numpy not installed')); print('SKIP 0.1.9.18 helper cell cap (numpy not installed)')
+rc, o, e = sh(d10, 'python3 signet.py e.sg')
+check('27.1.0.1 the Python helper refuses a grid past Signet\'s 16,000,000 cells', rc != 0 and 'at most 16,000,000 cells' in o + e, o + e)
 rc, o, e = sh(REL, f'"{sys.executable}" -c "import signet; signet.run_module_code(\'echo(x, ~b)\', '
                    f'{{\'x\': {{\'value\': None, \'type\': \'float\'}}, \'b\': {{\'value\': 5, \'type\': \'bits::4\'}}}}, \'m.\')"')
 check('0.1.9.18 run_module_code reads a float NaN and bits as a .sig does', rc == 0 and o.strip().endswith('x, ~b = null, bits::4::1010'), o + e)
